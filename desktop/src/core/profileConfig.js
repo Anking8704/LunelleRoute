@@ -2,7 +2,8 @@
 
 const yaml = require('js-yaml');
 const { isIP } = require('node:net');
-const { DEFAULT_CHAIN, createChainGraph, uniqueName } = require('./chainProxy');
+const { DEFAULT_CHAIN, createChainGraph, resolveResidential, defaultRouteTarget, uniqueName } = require('./chainProxy');
+const { STUN_BLOCK_RULES } = require('./residentialProxy');
 const { buildAiChainRules, buildAntigravityRules } = require('./aiPresets');
 const TUN_STACKS = Object.freeze(['mixed', 'gvisor', 'system']);
 const DEFAULT_DNS = 'nameserver:\n  - https://dns.alidns.com/dns-query\n  - https://doh.pub/dns-query\ndefault-nameserver:\n  - 223.5.5.5\n  - 119.29.29.29\nenhanced-mode: fake-ip\n';
@@ -57,17 +58,13 @@ function withDefaultRoute(conf) {
   if (!list(conf.proxies).length && !providers.length) throw Error('配置需要 proxies 或 proxy-providers。');
   if (list(conf.rules).length) return conf;
   const groups = list(conf['proxy-groups']);
-  const visible = groups.filter(g => typeof g?.name === 'string' && g.name && !g.name.includes(',') &&
-    g.hidden !== true && g.name !== 'GLOBAL');
-  if (visible.length === 1) {
-    conf.rules = ['MATCH,' + visible[0].name];
+  const name = defaultRouteTarget(conf);
+  if (groups.some(g => g?.name === name)) {
+    conf.rules = ['MATCH,' + name];
     return conf;
   }
   const nodes = list(conf.proxies).filter(p => typeof p?.name === 'string' && !['direct', 'reject', 'pass', 'dns'].includes(p.type));
   if (!nodes.length && !providers.length) return conf;
-  const taken = new Set(targets(conf));
-  let name = '代理节点';
-  for (let i = 2; taken.has(name); i++) name = '代理节点 ' + i;
   const group = { name, type: 'select' };
   if (nodes.length) group.proxies = nodes.map(p => p.name);
   if (providers.length) group.use = providers;
@@ -167,8 +164,9 @@ function redirectRule(rule, chainName, local) {
 
 function excludeSynthetic(group, names) {
   if (!group['include-all'] && !group['include-all-proxies']) return group;
-  // Generated names contain only fixed Chinese text, spaces and decimal suffixes.
-  const namesPattern = '^(?:' + names.join('|') + ')$';
+  // Mihomo splits multiple expressions on backticks.
+  const literals = names.map(n => n.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, '\\$&').replace(/\x60/g, '\\x60'));
+  const namesPattern = '^(?:' + literals.join('|') + ')$';
   return { ...group, 'exclude-filter': [group['exclude-filter'], namesPattern].filter(Boolean).join('`') };
 }
 
@@ -196,17 +194,19 @@ function exposeChain(conf, chain, upstream) {
   return [...groups, ...extra];
 }
 
-function prioritize(original, block, target, customRules = null) {
+function prioritize(original, block, target, customRules = null, residentialGuard = false) {
   const rejects = [], rest = [];
   let reachable = true;
   for (const rawRule of original) {
     const rule = normalizeTerminal(rawRule);
+    if (residentialGuard && STUN_BLOCK_RULES.includes(rule)) continue;
     const { type, action } = ruleParts(rule);
     if (type === 'MATCH' || type === 'FINAL') reachable = false;
     if (reachable && type !== 'SUB-RULE' && (action === 'REJECT' || action === 'REJECT-DROP')) rejects.push(rule);
     else rest.push(rule);
   }
   if (block && !rejects.includes(QUIC)) rejects.push(QUIC);
+  if (residentialGuard) rejects.push(...STUN_BLOCK_RULES);
   if (Array.isArray(customRules) && customRules.length) {
     for (const r of customRules) if (!rejects.includes(r)) rejects.push(r);
   } else if (target) {
@@ -313,16 +313,29 @@ function emitRuntime({ source, keys, end, original, flow, aliases, sequences }, 
   });
   const preserved = loadMap(source, { schema: schema.extend({ implicit: lexical }) });
   for (const key of ['proxies', 'proxy-providers']) if (Object.hasOwn(preserved, key)) conf[key] = preserved[key];
-  if (nodes.length) conf.proxies = [...conf.proxies, ...nodes];
+  if (nodes.length) conf.proxies = [...list(conf.proxies), ...nodes];
   const literal = new yaml.Type('!source-scalar', { kind: 'scalar', resolve: () => false,
     instanceOf: Scalar, represent: s => s.text });
   return yaml.dump(conf, { ...dumpOptions, schema: schema.extend({ implicit: [literal] }) });
 }
 
+const MISSING_EXIT_ERROR = '当前严格防串 IP 链路的住宅落地已被删除，为防止流量串回机房 IP 已阻断连接；请重新选择住宅落地或关闭防串 IP 严格模式。';
+
+function assertResidentialExit(chain, nodes) {
+  if (chain?.enabled && chain.strictNoFallback &&
+      (chain.missingExit || (chain.exitResidentialId && !nodes.some(node => node.id === chain.exitResidentialId)))) {
+    throw Object.assign(Error(MISSING_EXIT_ERROR), { code: 'MISSING_RESIDENTIAL_EXIT' });
+  }
+}
+
 function renderRuntimeConfig({ rawYaml, settings = {}, mixedPort, controllerAddr, controllerSecret,
-  geminiTarget = '', dnsTarget = '', dohRuntimeUrls = [], tunEnabled = false, chainConfig = {}, probeNodes = [] }) {
+  geminiTarget = '', dnsTarget = '', dohRuntimeUrls = [], tunEnabled = false, chainConfig = {}, probeNodes = [], residentialNodes = [], chainProbePort = 0 }) {
+  assertResidentialExit(chainConfig, residentialNodes);
   const document = readSource(rawYaml);
   const original = document.original;
+  const graph = chainConfig.enabled ? createChainGraph(rawYaml, { residentialNodes }) : null;
+  const residential = graph?.residential ?? resolveResidential(rawYaml, residentialNodes, original);
+  const residentialNames = residential.nodes.map(p => p.name);
   const conf = withDefaultRoute({ ...original });
   const changed = new Set(['rules', 'dns', 'tun', 'allow-lan', 'mixed-port', 'external-controller', 'secret', 'log-level', 'ipv6', 'mode',
     'tcp-concurrent', 'unified-delay', 'keep-alive-idle', 'keep-alive-interval', 'find-process-mode']);
@@ -338,34 +351,39 @@ function renderRuntimeConfig({ rawYaml, settings = {}, mixedPort, controllerAddr
   const tcpConcurrent = settings.tcpConcurrent !== false;
   const unifiedDelay = settings.unifiedDelay !== false;
   if (!['rule', 'global', 'direct'].includes(mode)) throw Error('未知代理模式。');
-  const choices = targets(conf);
-  const { enabled, entry, exit, scope, optimizeMux, failover = false, aiPresets, customDomains } = { ...DEFAULT_CHAIN, ...chainConfig };
-  const chain = { enabled, entry, exit, scope, failover: Boolean(failover), chainName: '', effectiveTarget: '', failoverGroup: '', warnings: [] };
-  const nodes = [...probeNodes];
+  const choices = [...targets(conf), ...residentialNames];
+  const { enabled, entry, scope, optimizeMux, failover = false, aiPresets, customDomains } = { ...DEFAULT_CHAIN, ...chainConfig };
+  const exit = residential.nameMap.get(chainConfig.exitResidentialId) ?? chainConfig.exit ?? '';
+  const strictNoFallback = chainConfig.strictNoFallback === true;
+  const residentialGuardActive = mode !== 'direct' && settings.residentialGuard !== false && Boolean(enabled || residentialNames.length);
+  const chain = { enabled, entry, exit, scope, failover: Boolean(failover), strictNoFallback, failoverActive: false,
+    isResidentialExit: false, chainName: '', effectiveTarget: '', failoverGroup: '', warnings: [] };
+  const nodes = [...residential.nodes, ...probeNodes];
   const local = enabled && scope === 'all' ? localPolicies(conf) : null;
   let aiChainRules = null;
-  if (probeNodes.length && list(conf['proxy-groups']).some(g => g['include-all'] || g['include-all-proxies'])) {
-    const names = probeNodes.map(p => p.name);
+  if (nodes.length && list(conf['proxy-groups']).some(g => g['include-all'] || g['include-all-proxies'])) {
+    const names = nodes.map(p => p.name);
     conf['proxy-groups'] = conf['proxy-groups'].map(g => excludeSynthetic(g, names));
     changed.add('proxy-groups');
   }
   if (enabled) {
     if (!['gemini', 'all', 'select'].includes(scope)) throw Error('无效的链式代理范围。');
-    const graph = createChainGraph(rawYaml);
-    const { chainName, proxyNode, warnings } = graph.build({ entry, exit, optimizeMux, takenNames: choices });
+    const { chainName, proxyNode, warnings, isResidentialExit, supportsUdp } = graph.build({
+      entry, exit, optimizeMux, strictNoFallback, failover, ipv6, takenNames: [...choices, ...probeNodes.map(p => p.name)],
+    });
     nodes.push(proxyNode);
     const entryDeps = graph.dependenciesOf(entry);
     let effectiveTarget = chainName;
     let failoverGroup = '';
-    if (failover) {
-      const taken = new Set([...choices, chainName, ...list(conf['proxy-groups']).map(g => g?.name).filter(Boolean)]);
+    if (failover && !strictNoFallback) {
+      const taken = new Set([...choices, chainName, ...graph.reservedNames]);
       failoverGroup = uniqueName('链式容灾', taken);
       const backupGroup = list(conf['proxy-groups']).find(
         g => typeof g?.name === 'string' && g.name && g.name !== 'GLOBAL' && g.hidden !== true && !entryDeps.has(g.name)
       );
       const backupTarget = backupGroup ? backupGroup.name : entry;
       conf['proxy-groups'] = [
-        ...list(conf['proxy-groups']),
+        ...list(conf['proxy-groups']).map(g => excludeSynthetic(g, [chainName])),
         {
           name: failoverGroup,
           type: 'fallback',
@@ -376,9 +394,13 @@ function renderRuntimeConfig({ rawYaml, settings = {}, mixedPort, controllerAddr
       ];
       effectiveTarget = failoverGroup;
     }
-    Object.assign(chain, { chainName, effectiveTarget, failoverGroup, warnings });
+    Object.assign(chain, { chainName, effectiveTarget, failoverGroup, failoverActive: Boolean(failoverGroup), supportsUdp, isResidentialExit, warnings });
     conf['proxy-groups'] = exposeChain(conf, { ...chain, chainName: effectiveTarget }, entryDeps);
     changed.add('proxy-groups');
+    if (chainProbePort > 0) {
+      conf.listeners = [{ name: 'lunelle-chain-probe', type: 'mixed', listen: '127.0.0.1', port: chainProbePort,
+        proxy: effectiveTarget, users: [] }];
+    }
     if (scope === 'gemini') {
       geminiTarget = effectiveTarget;
       const hasCustomPresets =
@@ -403,8 +425,8 @@ function renderRuntimeConfig({ rawYaml, settings = {}, mixedPort, controllerAddr
       if (!list(dns.nameserver).length) dns.nameserver = fallbackDns.nameserver;
       if (!dns['enhanced-mode']) dns['enhanced-mode'] = 'fake-ip';
     }
-    if (dns.enable && nodes.length && list(conf.proxies).some(p => typeof p?.server === 'string' && !isIP(p.server)) &&
-        protectChainDns(dns, [...choices, ...nodes.map(p => p.name)])) {
+    if (dns.enable && nodes.length && [...list(conf.proxies), ...nodes].some(p => typeof p?.server === 'string' && !isIP(p.server)) &&
+        protectChainDns(dns, [...targets(conf), ...nodes.map(p => p.name)])) {
       chain.warnings.push('节点域名使用独立 DNS 引导，避免解析请求再次进入代理链。');
     }
   }
@@ -413,11 +435,16 @@ function renderRuntimeConfig({ rawYaml, settings = {}, mixedPort, controllerAddr
   if (dns.enable && dns['enhanced-mode'] === 'fake-ip' && !list(dns['fake-ip-filter']).length) {
     dns['fake-ip-filter'] = [...DEFAULT_FAKE_IP_FILTER];
   }
-  Object.assign(conf, { mode, 'mixed-port': mixedPort, 'external-controller': controllerAddr, secret: controllerSecret,
+  const blockChainUdp = enabled && !chain.supportsUdp && (strictNoFallback || !failover);
+  const guardedGlobal = mode === 'global' && (residentialGuardActive || (enabled && scope === 'gemini' && strictNoFallback) ||
+    (blockChainUdp && scope !== 'select'));
+  const runtimeMode = guardedGlobal ? 'rule' : mode;
+  Object.assign(conf, { mode: runtimeMode, 'mixed-port': mixedPort, 'external-controller': controllerAddr, secret: controllerSecret,
     'allow-lan': false, 'log-level': 'info', ipv6, dns, 'tcp-concurrent': tcpConcurrent, 'unified-delay': unifiedDelay,
     'keep-alive-idle': 15, 'keep-alive-interval': 15, 'find-process-mode': 'strict' });
   const normalizedRules = list(conf.rules).map(normalizeTerminal);
-  if (mode === 'rule') {
+  if (runtimeMode === 'rule') {
+    if (guardedGlobal && !(enabled && scope === 'gemini')) geminiTarget = '';
     const chainTarget = chain.effectiveTarget || chain.chainName;
     if (geminiTarget && geminiTarget !== chainTarget && geminiTarget !== chain.chainName && !choices.includes(geminiTarget)) {
       throw Error('Gemini 出口已失效。');
@@ -429,15 +456,40 @@ function renderRuntimeConfig({ rawYaml, settings = {}, mixedPort, controllerAddr
         ...buildAntigravityRules(geminiTarget),
       ];
     }
-    conf.rules = (geminiTarget || blockQuic || effectiveCustomRules)
-      ? prioritize(normalizedRules, blockQuic, geminiTarget, effectiveCustomRules)
-      : normalizedRules;
+    if (blockChainUdp && scope === 'gemini') {
+      const protectedRules = effectiveCustomRules ?? GEMINI.map(host => 'DOMAIN,' + host + ',' + chainTarget);
+      effectiveCustomRules = protectedRules.flatMap(rule => {
+        const predicate = rule.slice(0, rule.lastIndexOf(','));
+        const guarded = ['AND,((NETWORK,UDP),(' + predicate + ')),REJECT', rule];
+        const process = /^AND,\(\((PROCESS-NAME,[^,)]+)\)/.exec(predicate);
+        if (process) {
+          guarded.unshift('AND,((' + process[1] + '),(OR,((IP-CIDR,127.0.0.0/8,no-resolve),(IP-CIDR6,::1/128,no-resolve)))),DIRECT');
+        }
+        return guarded;
+      });
+    }
+    const baseRules = guardedGlobal ? ['MATCH,' + (local ? chainTarget : 'GLOBAL')] : normalizedRules;
+    conf.rules = (geminiTarget || blockQuic || effectiveCustomRules || residentialGuardActive)
+      ? prioritize(baseRules, blockQuic, geminiTarget, effectiveCustomRules, residentialGuardActive)
+      : baseRules;
     if (local) {
-      const redirect = r => redirectRule(normalizeTerminal(r), chainTarget, local);
-      conf.rules = conf.rules.map(redirect);
+      const rejectUdp = blockChainUdp || (guardedGlobal && !chain.supportsUdp);
+      const redirect = raw => {
+        const rule = redirectRule(normalizeTerminal(raw), chainTarget, local);
+        if (!rejectUdp) return [rule];
+        const { type, fields, index, action } = ruleParts(rule);
+        if (type === 'MATCH' && !['REJECT', 'REJECT-DROP'].includes(action)) {
+          return ['NETWORK,UDP,REJECT', 'MATCH,' + chainTarget];
+        }
+        if (action !== chainTarget || type === 'SUB-RULE') return [rule];
+        // Preserve predicate parameters such as no-resolve when removing the action.
+        fields.splice(index, 1);
+        return ['AND,((NETWORK,UDP),(' + fields.join(',') + ')),REJECT', rule];
+      };
       if (!conf.rules.some(r => ruleParts(r).type === 'MATCH')) conf.rules.push('MATCH,' + chainTarget);
+      conf.rules = conf.rules.flatMap(redirect);
       if (mapping(conf['sub-rules'])) {
-        conf['sub-rules'] = Object.fromEntries(Object.entries(conf['sub-rules']).map(([name, rules]) => [name, list(rules).map(redirect)]));
+        conf['sub-rules'] = Object.fromEntries(Object.entries(conf['sub-rules']).map(([name, rules]) => [name, list(rules).flatMap(redirect)]));
         changed.add('sub-rules');
       }
     }
@@ -456,17 +508,24 @@ function renderRuntimeConfig({ rawYaml, settings = {}, mixedPort, controllerAddr
       'strict-route': settings.strictRoute !== false, 'dns-hijack': dnsHijack };
   } else delete conf.tun;
   return { yaml: emitRuntime(document, conf, changed, nodes), appliedSummary: {
-    mode, ipv6, privacyDns, tunEnabled, tunStack, tcpConcurrent, unifiedDelay, dnsHijackActive, antigravityPreset: Boolean(antigravityPreset), chain,
-    blockQuic: mode === 'rule' && blockQuic,
-    geminiRuleCount: mode === 'rule' && geminiTarget
+    mode, guardedGlobal, ipv6, privacyDns, tunEnabled, tunStack, tcpConcurrent, unifiedDelay, dnsHijackActive, antigravityPreset: Boolean(antigravityPreset), chain,
+    residentialCount: residential.nodes.length, residentialGuardActive,
+    blockQuic: runtimeMode === 'rule' && blockQuic,
+    geminiRuleCount: runtimeMode === 'rule' && geminiTarget
       ? (aiChainRules ? aiChainRules.length : (antigravityPreset ? GEMINI.length + buildAntigravityRules(geminiTarget).length : GEMINI.length))
       : 0 } };
 }
 
-function validateTarget(rawYaml, kind, target) {
+function extractTargets(rawYaml, { residentialNodes = [] } = {}) {
+  const doc = loadMap(rawYaml);
+  const names = resolveResidential(rawYaml, residentialNodes, doc).nodes.map(p => p.name);
+  return [...targets(withDefaultRoute(doc)), ...names];
+}
+
+function validateTarget(rawYaml, kind, target, options) {
   if (!target) return '';
   if (typeof target !== 'string') throw Error('出口目标无效。');
-  const choices = targets(validateProfile(rawYaml));
+  const choices = extractTargets(rawYaml, options);
   if (!choices.includes(target)) {
     throw Error(kind === 'dns' ? '隐私 DNS 出口不在当前配置中。' : 'Gemini 出口不在当前配置中。');
   }
@@ -476,12 +535,12 @@ function validateTarget(rawYaml, kind, target) {
   return target;
 }
 
-function extractSelectableTargets(rawYaml, kind = 'gemini') {
-  const choices = targets(validateProfile(rawYaml));
+function extractSelectableTargets(rawYaml, kind = 'gemini', options) {
+  const choices = extractTargets(rawYaml, options);
   if (kind === 'dns') return choices.filter(t => t !== 'REJECT' && !/[&=]/.test(t));
   return choices.filter(t => t !== 'REJECT');
 }
 
-module.exports = { DEFAULT_DNS, TUN_STACKS, validateProfile, validateDnsOverride, validateTarget,
-  extractTargets: rawYaml => targets(validateProfile(rawYaml)),
+module.exports = { assertResidentialExit, DEFAULT_DNS, TUN_STACKS, validateProfile, validateDnsOverride, validateTarget,
+  extractTargets,
   extractSelectableTargets, renderRuntimeConfig };

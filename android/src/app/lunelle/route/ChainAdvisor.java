@@ -101,6 +101,16 @@ final class ChainAdvisor {
     return rank(names, ROLE_EXIT);
   }
 
+  static List<String> sortForExit(Collection<String> names, Set<String> residentialNames) {
+    if (names == null || residentialNames == null || residentialNames.isEmpty()) return sortForExit(names);
+    List<String> residential = new ArrayList<>(), other = new ArrayList<>();
+    for (String name : names) {
+      if (name != null) (residentialNames.contains(name) ? residential : other).add(name);
+    }
+    residential.addAll(sortForExit(other));
+    return Collections.unmodifiableList(residential);
+  }
+
   private static List<String> rank(Collection<String> names, String role) {
     List<String> first = new ArrayList<>(), rest = new ArrayList<>();
     if (names != null)

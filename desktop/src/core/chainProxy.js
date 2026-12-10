@@ -1,10 +1,11 @@
 'use strict';
 
 const yaml = require('js-yaml');
+const { injectResidentialIntoYaml, maskEndpoint, RESERVED_NAMES } = require('./residentialProxy');
 
 const CHAIN_PROXY_BASE_NAME = '链式落地';
 const DEFAULT_CHAIN = Object.freeze({ enabled: false, entry: '', exit: '', scope: 'gemini', optimizeMux: true });
-const builtins = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE', 'GLOBAL']);
+const builtins = new Set(RESERVED_NAMES);
 const groupTypes = new Set(['select', 'url-test', 'fallback', 'load-balance']);
 const proxyTypes = new Set('http socks5 ss ssr vmess vless trojan snell hysteria hysteria2 wireguard tuic shadowquic gost-relay ssh mieru anytls sudoku masque trusttunnel openvpn tailscale zerotier easytier'.split(' '));
 const udpTransports = new Set(['hysteria', 'hysteria2', 'tuic', 'wireguard']);
@@ -27,7 +28,22 @@ function uniqueName(base, taken) {
   return name;
 }
 
-function createChainGraph(rawYaml) {
+function defaultRouteTarget(conf) {
+  const groups = array(conf['proxy-groups']);
+  const visible = groups.filter(g => typeof g?.name === 'string' && g.name && !g.name.includes(',') &&
+    g.hidden !== true && g.name !== 'GLOBAL');
+  if (visible.length === 1) return visible[0].name;
+  return uniqueName('代理节点', new Set([...groups, ...array(conf.proxies)].map(p => p?.name)));
+}
+
+function resolveResidential(rawYaml, residentialNodes = [], document) {
+  if (!residentialNodes.length) return { nodes: [], nameMap: new Map() };
+  const doc = document ?? yaml.load(rawYaml, { schema: chainSchema });
+  const reserved = array(doc.rules).length ? [] : [defaultRouteTarget(doc)];
+  return injectResidentialIntoYaml(rawYaml, residentialNodes, reserved);
+}
+
+function createChainGraph(rawYaml, { residentialNodes = [] } = {}) {
   if (typeof rawYaml !== 'string' || Buffer.byteLength(rawYaml) > 8 * 1024 * 1024) throw Error('订阅 YAML 无效。');
   const doc = yaml.load(rawYaml, { schema: chainSchema });
   const nodes = new Map(), groups = new Set(), duplicates = new Set();
@@ -40,7 +56,20 @@ function createChainGraph(rawYaml) {
   for (const p of array(doc?.proxies)) add(p, false);
   for (const g of array(doc?.['proxy-groups'])) add(g, true);
   const concrete = [...nodes.keys()].filter(name => !groups.has(name));
+  const residential = resolveResidential(rawYaml, residentialNodes, doc);
+  const residentialIds = [...residential.nameMap.keys()];
+  const metadata = new Map();
+  residential.nodes.forEach((node, i) => {
+    add(node, false);
+    const saved = residentialNodes[i];
+    metadata.set(node.name, { isResidential: true, residentialId: residentialIds[i], ispTag: saved.ispTag ?? '自定义',
+      maskedEndpoint: maskEndpoint(node.server, node.port), udp: node.udp });
+  });
   const providers = doc?.['proxy-providers'] ?? {};
+  const reservedNames = new Set([...builtins, ...nodes.keys(), ...Object.keys(providers)]);
+  for (const provider of Object.values(providers)) {
+    for (const proxy of array(provider?.payload)) if (proxy?.name != null) reservedNames.add(String(proxy.name));
+  }
   function dependencies(name) {
     const node = nodes.get(name);
     const edges = [];
@@ -90,20 +119,21 @@ function createChainGraph(rawYaml) {
     return false;
   }
   function catalog() {
-    const entries = [], exits = [];
+    const entries = [], exits = [], homeExits = [];
     for (const [name, { type }] of nodes) {
       if (!eligible(name)) continue;
       try { if (!hasUpstream(walk(name))) continue; } catch { continue; }
       const isGroup = groups.has(name);
-      entries.push({ name, type, isGroup });
-      if (!isGroup) exits.push({ name, type });
+      entries.push({ name, type, isGroup, ...metadata.get(name) });
+      if (metadata.has(name)) homeExits.push({ name, type, ...metadata.get(name) });
+      else if (!isGroup) exits.push({ name, type });
     }
-    return { entries, exits };
+    return { entries, exits: [...homeExits, ...exits] };
   }
-  function analyze({ entry, exit, optimizeMux = true }) {
+  function analyze({ entry, exit, optimizeMux = true, strictNoFallback = false, failover = true, ipv6 = false }) {
     const first = nodes.get(entry), last = nodes.get(exit);
     const result = { ok: false, warnings: [], entryType: first?.type, exitType: last?.type,
-      supportsUdp: false, strippedSmux: false };
+      supportsUdp: false, strippedSmux: false, isResidentialExit: metadata.has(exit) };
     try {
       if (!eligible(entry)) throw Error('请选择有效的中转节点或策略组。');
       if (!eligible(exit) || groups.has(exit)) throw Error('落地必须是订阅中的具体代理节点。');
@@ -122,6 +152,11 @@ function createChainGraph(rawYaml) {
         path.some(p => !groups.has(p.name));
       result.supportsUdp = entryUdp && udp(last);
       if (!result.supportsUdp) result.warnings.push('此链路的 UDP 支持不完整或无法确认，请以实际协议能力为准。');
+      if (result.isResidentialExit) {
+        if (ipv6) result.warnings.push('当前已开启 IPv6，可能导致本机 IPv6 泄漏非住宅归属地，建议关闭 IPv6。');
+        if (!udp(last)) result.warnings.push('此住宅出口不支持 UDP 或未启用 UDP，建议保持阻断 QUIC UDP 443。');
+        if (!strictNoFallback && failover) result.warnings.push('已开启容灾回退，住宅节点异常时可能回退到机场机房 IP；若用于 AI/防风控养号建议开启防串 IP 严格模式。');
+      }
       return { ...result, ok: true };
     } catch (error) {
       return { ...result, error: error.message };
@@ -130,34 +165,34 @@ function createChainGraph(rawYaml) {
   function build(options) {
     const result = analyze(options);
     if (!result.ok) throw Error(result.error);
-    const taken = new Set([...nodes.keys(), ...Object.keys(providers), ...(options.takenNames ?? [])]);
+    const taken = new Set([...reservedNames, ...(options.takenNames ?? [])]);
     const chainName = uniqueName(CHAIN_PROXY_BASE_NAME, taken);
     const proxyNode = structuredClone(nodes.get(options.exit));
     proxyNode.name = chainName;
     proxyNode['dialer-proxy'] = options.entry;
     if (result.strippedSmux) delete proxyNode.smux;
-    return { chainName, proxyNode, warnings: result.warnings };
+    return { chainName, proxyNode, warnings: result.warnings, isResidentialExit: result.isResidentialExit, supportsUdp: result.supportsUdp };
   }
   function singleHop(name, taken) {
     const node = nodes.get(name);
     if (groups.has(name) || !node['dialer-proxy']) return;
     const copy = structuredClone(node);
-    copy.name = uniqueName('单跳基线', new Set([...nodes.keys(), ...Object.keys(providers), ...taken]));
+    copy.name = uniqueName('单跳基线', new Set([...reservedNames, ...taken]));
     delete copy['dialer-proxy'];
     return copy;
   }
-  return { catalog, analyze, build, singleHop, dependenciesOf: name => walk(name) };
+  return { catalog, analyze, build, singleHop, residential, reservedNames, dependenciesOf: name => walk(name) };
 }
 
 function analyzeChain(options) {
-  try { return createChainGraph(options.rawYaml).analyze(options); }
-  catch { return { ok: false, error: '订阅 YAML 无效。', warnings: [], supportsUdp: false, strippedSmux: false }; }
+  try { return createChainGraph(options.rawYaml, options).analyze(options); }
+  catch { return { ok: false, error: '订阅 YAML 无效。', warnings: [], supportsUdp: false, strippedSmux: false, isResidentialExit: false }; }
 }
-const extractChainCatalog = rawYaml => createChainGraph(rawYaml).catalog();
-const buildChainedProxy = options => createChainGraph(options.rawYaml).build(options);
+const extractChainCatalog = (rawYaml, options) => createChainGraph(rawYaml, options).catalog();
+const buildChainedProxy = options => createChainGraph(options.rawYaml, options).build(options);
 
-function prepareChainProbes({ rawYaml, entry, exit, candidates, maxCandidates = 6, optimizeMux = true, delays = new Map() }) {
-  const graph = createChainGraph(rawYaml);
+function prepareChainProbes({ rawYaml, entry, exit, candidates, maxCandidates = 6, optimizeMux = true, delays = new Map(), residentialNodes = [], ...settings }) {
+  const graph = createChainGraph(rawYaml, { residentialNodes });
   const { exits } = graph.catalog();
   if (!exits.some(p => p.name === exit)) throw Error('请选择有效的落地节点。');
   if (!Number.isSafeInteger(maxCandidates) || maxCandidates < 1) throw Error('候选数量须为正整数。');
@@ -184,7 +219,7 @@ function prepareChainProbes({ rawYaml, entry, exit, candidates, maxCandidates = 
   }
   for (const name of names) {
     if (!single && !graph.analyze({ entry: name, exit, optimizeMux }).ok) continue;
-    const chain = graph.build({ entry: name, exit, optimizeMux, takenNames });
+    const chain = graph.build({ ...settings, entry: name, exit, optimizeMux, takenNames });
     append(chain.proxyNode);
     pairs.push({ entry: name, entryProbe: baseline(name), chainName: chain.chainName, warnings: chain.warnings });
     if (pairs.length === maxCandidates) break;
@@ -226,4 +261,4 @@ async function measureChainProbes(batch, measure, onResult = () => {}) {
 }
 
 module.exports = { CHAIN_PROXY_BASE_NAME, DEFAULT_CHAIN, analyzeChain, buildChainedProxy, extractChainCatalog,
-  createChainGraph, uniqueName, prepareChainProbes, measureChainProbes };
+  createChainGraph, resolveResidential, defaultRouteTarget, uniqueName, prepareChainProbes, measureChainProbes };

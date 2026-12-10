@@ -11,6 +11,7 @@ import java.util.concurrent.*;
 
 public final class RouteService extends VpnService {
   static final String START = "app.lunelle.route.START", STOP = "app.lunelle.route.STOP";
+  static final String CHAIN_SELECTION = "__LUNELLE_CHAIN__";
   static final ExecutorService serial = Executors.newSingleThreadExecutor();
   static volatile String state = "已断开", detail = "", liveId = "";
   static volatile boolean active = false;
@@ -30,8 +31,11 @@ public final class RouteService extends VpnService {
   private final TunSlot<ParcelFileDescriptor> tuns = new TunSlot<>();
   private int latestStartId;
   private boolean platformDns;
+  private boolean residentialRuntime;
   private java.util.function.Function<Boolean, String> renderSession;
   private String globalChainTarget = "";
+  private String selectChainTarget = "";
+  private Set<String> selectChainGroups = Collections.emptySet();
   static volatile String appliedDnsLabel = "";
   static volatile boolean appliedPrivacyDns = false;
   static volatile String appliedPrivacyProvider = "";
@@ -43,6 +47,27 @@ public final class RouteService extends VpnService {
   static volatile boolean appliedLegacyStack = false;
   static volatile boolean appliedBlockQuic = true;
   static volatile boolean appliedTcpConcurrent = true, appliedUnifiedDelay = true, appliedLiveConnections = false;
+  static volatile int appliedResidentialCount;
+  static volatile boolean appliedResidentialGuard, appliedStrictNoFallback;
+  static volatile boolean appliedStrictGlobalAll = false;
+  static volatile String appliedStrictGlobalTarget = "", appliedSelectChainTarget = "";
+  // Store and the service share the process-wide preferences lock when publishing a runtime file.
+  static File currentRuntimeConfig;
+  static volatile java.util.function.Consumer<String> onResidentialDeleted;
+
+  static boolean isGlobalSwitchBlocked(String target) {
+    return appliedStrictGlobalAll && !appliedStrictGlobalTarget.equals(target);
+  }
+
+  static String encodeChainSelection(String target) {
+    return !appliedSelectChainTarget.isEmpty() && appliedSelectChainTarget.equals(target) ? CHAIN_SELECTION : target;
+  }
+
+  static String restoreSelection(String saved, String previousChain, String currentChain) {
+    if (CHAIN_SELECTION.equals(saved) || (!previousChain.isEmpty() && previousChain.equals(saved)))
+      return currentChain;
+    return saved;
+  }
 
   interface OpenTun<T> { T open() throws Exception; }
   interface StartTun<T> { void start(T tun) throws IOException; }
@@ -183,8 +208,9 @@ public final class RouteService extends VpnService {
     serial.execute(() -> work(token, () -> {
       blockedFailure = false;
       boolean privacy = store.privacyDns(), ipv6 = store.ipv6();
+      boolean missingExit = ProfileConfig.strictResidentialMissing(store.chainConfig(store.current()));
       try {
-        tuns.prepare(privacy, () -> establish(token, ipv6, true, true), this::teardown);
+        tuns.prepare(privacy || missingExit, () -> establish(token, ipv6, true, true), this::teardown);
       } catch (Exception failure) {
         synchronized (tuns) {
           if (obsolete(token)) return;
@@ -197,6 +223,7 @@ public final class RouteService extends VpnService {
         }
         throw failure;
       }
+      if (missingExit) throw new IllegalArgumentException(ProfileConfig.RESIDENTIAL_DELETED);
       connect(token, privacy, ipv6);
     }));
     return START_NOT_STICKY;
@@ -297,7 +324,7 @@ public final class RouteService extends VpnService {
     boolean hijack = hijackPreference || encryptedDns;
     String mode = store.mode();
     String gemini = store.prefs.getString("gemini." + profile, "");
-    ProfileConfig.ChainConfig chain = store.chainConfig(profile);
+    boolean residentialGuard = store.residentialGuard();
     String primary = store.prefs.getString("primary." + profile, "");
     List<Store.App> installed = store.apps();
     Set<String> owners = new HashSet<>();
@@ -335,27 +362,49 @@ public final class RouteService extends VpnService {
           nodeFailure = f;
           recordFailure("节点 DNS / " + f.kind.name());
         });
-    String raw = store.raw(profile);
     Map<String, String> policies = store.policies(profile);
     String node = phoneDns ? nodeResolver.endpoint() : "";
     BenchRoute testing = new BenchRoute(profile);
     String bridge = encryptedDns ? "" : nodeResolver.endpoint();
     String target = secureTarget;
     DohBootstrap.Endpoint selected = secureEndpoint;
-    java.util.function.Function<Boolean, ProfileConfig.Rendered> render = usePlatform -> ProfileConfig.renderProfile(
-        raw, ipv6, dnsOn, customDns,
-        policies, gemini, owners, mode, privacy, target, node, selected, usePlatform ? bridge : "",
-        blockQuic, chain, primary, tcpConcurrent, unifiedDelay, liveConnections);
-    renderSession = usePlatform -> testing.attach(render.apply(usePlatform).yaml);
-    ProfileConfig.Rendered rendered = render.apply(!privacy && platformDns);
-    globalChainTarget = rendered.globalChainTarget;
-    String merged = testing.attach(rendered.yaml);
     File home = new File(getFilesDir(), "clash");
     home.mkdirs();
-    File dir = new File(home, profile);
-    dir.mkdirs();
-    runtimeConfig = new File(dir, "config.yaml");
-    Store.write(runtimeConfig, merged);
+    ProfileConfig.ChainConfig chain;
+    List<ResidentialProxy.Node> residentialNodes;
+    ProfileConfig.Rendered rendered;
+    String merged;
+    synchronized (store.prefs) {
+      String raw = store.raw(profile);
+      chain = store.chainConfig(profile);
+      if (ProfileConfig.strictResidentialMissing(chain)) {
+        tuns.replace(() -> establish(id, ipv6, true, true));
+        throw new IllegalArgumentException(ProfileConfig.RESIDENTIAL_DELETED);
+      }
+      residentialNodes = store.residentialNodes();
+      residentialRuntime = !residentialNodes.isEmpty();
+      java.util.function.Function<Boolean, ProfileConfig.Rendered> render = usePlatform -> ProfileConfig.renderProfile(
+          raw, ipv6, dnsOn, customDns,
+          policies, gemini, owners, mode, privacy, target, node, selected, usePlatform ? bridge : "",
+          blockQuic, chain, primary, tcpConcurrent, unifiedDelay, liveConnections,
+          residentialNodes, residentialGuard);
+      renderSession = usePlatform -> testing.attach(render.apply(usePlatform).yaml);
+      rendered = render.apply(!privacy && platformDns);
+      globalChainTarget = rendered.globalChainTarget;
+      selectChainTarget = rendered.selectChainTarget;
+      selectChainGroups = rendered.selectChainGroups;
+      merged = testing.attach(rendered.yaml);
+      File dir = new File(home, profile);
+      dir.mkdirs();
+      runtimeConfig = new File(dir, "config.yaml");
+      currentRuntimeConfig = runtimeConfig;
+      String exitId = rendered.residentialExitId;
+      if (chain.strictNoFallback && !exitId.isEmpty())
+        onResidentialDeleted = deleted -> {
+          if (exitId.equals(deleted)) blockDeletedResidential(id, ipv6);
+        };
+      Store.write(runtimeConfig, merged);
+    }
     if (!initialized) {
       for (String file : new String[] {"geoip.metadb", "geosite.dat", "ASN.mmdb", "BundleMRS.7z"}) {
         File dst = new File(home, file);
@@ -378,13 +427,14 @@ public final class RouteService extends VpnService {
     refreshDns(id);
     loadConfig(id);
     Map<String, Object> loadedConfig = ProfileConfig.mapping(merged);
-    String fallback = ProfileConfig.catchAllTarget(loadedConfig);
-    String effectiveMode =
-        String.valueOf(loadedConfig.getOrDefault("mode", "rule")).toLowerCase(Locale.ROOT);
+    String fallback = rendered.guardedGlobal ? rendered.globalPreferredTarget : ProfileConfig.catchAllTarget(loadedConfig);
+    String effectiveMode = rendered.guardedGlobal ? "global"
+        : String.valueOf(loadedConfig.getOrDefault("mode", "rule")).toLowerCase(Locale.ROOT);
     applySelections(profile, effectiveMode, testing.group, fallback);
     synchronized (tuns) {
       if (obsolete(id)) return;
-      events.begin(!gemini.isEmpty(), liveConnections, rendered.chainNodeName, owners);
+      events.begin(!residentialRuntime && !gemini.isEmpty(), liveConnections && !residentialRuntime,
+          rendered.chainNodeName, owners);
     }
     forward(id, ipv6, strict || encryptedDns, hijack, legacy);
     synchronized (tuns) {
@@ -400,7 +450,14 @@ public final class RouteService extends VpnService {
       appliedBlockQuic = blockQuic;
       appliedTcpConcurrent = tcpConcurrent;
       appliedUnifiedDelay = unifiedDelay;
-      appliedLiveConnections = liveConnections;
+      appliedLiveConnections = liveConnections && !residentialRuntime;
+      appliedResidentialCount = residentialNodes.size();
+      appliedResidentialGuard = rendered.residentialGuard;
+      appliedStrictNoFallback = chain.enabled && chain.strictNoFallback;
+      boolean strictGlobalAll = chain.strictNoFallback && !globalChainTarget.isEmpty();
+      appliedStrictGlobalTarget = strictGlobalAll ? globalChainTarget : "";
+      appliedStrictGlobalAll = strictGlobalAll;
+      appliedSelectChainTarget = selectChainTarget;
       appliedDnsLabel = dnsLabel();
       traffic.clear();
       ruleTarget = fallback;
@@ -429,6 +486,18 @@ public final class RouteService extends VpnService {
     filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
     filter.addDataScheme("package");
     registerReceiver(packagesChanged, filter);
+  }
+
+  private void blockDeletedResidential(int session, boolean ipv6) {
+    int token;
+    synchronized (tuns) {
+      if (obsolete(session)) return;
+      token = supersede(false);
+    }
+    serial.execute(() -> work(token, () -> {
+      tuns.replace(() -> establish(token, ipv6, true, true));
+      throw new IllegalArgumentException(ProfileConfig.RESIDENTIAL_DELETED);
+    }));
   }
 
   private String dnsLabel() {
@@ -511,6 +580,9 @@ public final class RouteService extends VpnService {
         }
       }));
       throw stopped;
+    } catch (Exception invalid) {
+      if (residentialRuntime) throw new IOException("住宅代理运行配置加载失败。");
+      throw invalid;
     } finally {
       synchronized (tuns) { activeLoad = null; }
     }
@@ -519,22 +591,40 @@ public final class RouteService extends VpnService {
   private void applySelections(String profile, String mode, String benchGroup, String preferred)
       throws Exception {
     boolean forceChain = "global".equals(mode) && !globalChainTarget.isEmpty();
-    for (Map.Entry<String, String> selection : store.selections(profile).entrySet()) {
+    Map<String, String> selections = new TreeMap<>();
+    synchronized (store.prefs) {
+      String targetKey = "chainSelectionTarget." + profile;
+      String previousChain = store.prefs.getString(targetKey, "");
+      SharedPreferences.Editor edit = store.prefs.edit().putString(targetKey, selectChainTarget);
+      for (Map.Entry<String, String> selection : store.selections(profile).entrySet()) {
+        String group = selection.getKey(), saved = selection.getValue();
+        if (!previousChain.isEmpty() && previousChain.equals(saved)) {
+          edit.putString("node." + profile + "." + group, CHAIN_SELECTION);
+        }
+        selections.put(group, restoreSelection(saved, previousChain, selectChainTarget));
+      }
+      edit.apply();
+    }
+    for (Map.Entry<String, String> selection : selections.entrySet()) {
       if (forceChain && "GLOBAL".equals(selection.getKey())) continue;
-      Core.select(Core.utf(selection.getKey()), Core.utf(selection.getValue()));
+      String target = selection.getValue();
+      if (target.isEmpty()) continue;
+      if (selectChainTarget.equals(target)) {
+        if (!selectChainGroups.contains(selection.getKey()) || !Core.selectVerified(selection.getKey(), target))
+          throw new IOException("已选链式出口不可用，请在策略组中重新选择。");
+      } else Core.select(Core.utf(selection.getKey()), Core.utf(target));
     }
     if (forceChain) {
       if (!Core.selectVerified("GLOBAL", globalChainTarget)) throw new IOException("全局链式出口切换未生效。");
     } else if ("global".equals(mode)) {
-      ensureGlobalProxy(profile, benchGroup, preferred);
+      ensureGlobalProxy(selections.get("GLOBAL"), benchGroup, preferred);
     }
   }
 
-  private void ensureGlobalProxy(String profile, String benchGroup, String preferred)
+  private void ensureGlobalProxy(String saved, String benchGroup, String preferred)
       throws Exception {
     org.json.JSONObject group = new org.json.JSONObject(Core.text(Core.group(Core.utf("GLOBAL"))));
     org.json.JSONArray members = group.getJSONArray("proxies");
-    String saved = store.selections(profile).get("GLOBAL");
     if (saved != null && !saved.isEmpty()) {
       if (saved.equals(group.optString("now")) || Core.selectVerified("GLOBAL", saved)) return;
       throw new IOException("已选全局出口不可用，请在全局节点中重新选择。");
@@ -882,6 +972,9 @@ public final class RouteService extends VpnService {
         + "\n模式 " + mode + "\nDNS 策略 " + policy
         + "\n阻断 QUIC（UDP 443） " + quic
         + "\n性能调优 TCP并发=" + tcp + " · 统一延迟=" + delay
+        + (connected ? "\n住宅节点 " + appliedResidentialCount
+            + " · STUN 阻断 " + (appliedResidentialGuard ? "开启" : "关闭")
+            + " · 防串 IP " + (appliedStrictNoFallback ? "开启" : "关闭") : "")
         + "\nDoH 引导 " + (DohBootstrap.probing ? "探测中"
             : DohBootstrap.error != DohBootstrap.Error.NONE ? DohBootstrap.error.name()
             : "cf".equals(DohBootstrap.lastProvider) ? "cf" : "ali".equals(DohBootstrap.lastProvider) ? "ali" : "未探测")
@@ -926,6 +1019,9 @@ public final class RouteService extends VpnService {
     blocked.clear();
     renderSession = null;
     globalChainTarget = "";
+    selectChainTarget = "";
+    selectChainGroups = Collections.emptySet();
+    residentialRuntime = false;
     probedNetwork = null;
     secureEndpoint = null;
     meterHandler.removeCallbacks(refreshNetwork);
@@ -950,6 +1046,22 @@ public final class RouteService extends VpnService {
       active = false;
       liveId = "";
     }
+    appliedStrictGlobalAll = false;
+    appliedStrictGlobalTarget = appliedSelectChainTarget = "";
+    synchronized (store.prefs) {
+      if (runtimeConfig != null) {
+        deleteStoppedRuntimeConfig(runtimeConfig);
+        runtimeConfig = null;
+      }
+    }
+  }
+
+  static void deleteStoppedRuntimeConfig(File config) {
+    if (config.equals(currentRuntimeConfig)) {
+      currentRuntimeConfig = null;
+      onResidentialDeleted = null;
+    }
+    Store.deleteRuntimeConfig(config);
   }
 
   @Override

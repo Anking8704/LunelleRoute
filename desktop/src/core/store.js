@@ -7,12 +7,14 @@ const { isIP } = require('node:net');
 const path = require('node:path');
 const tls = require('node:tls');
 const { createHash, randomUUID } = require('node:crypto');
-const { validateProfile, validateTarget, DEFAULT_DNS, TUN_STACKS } = require('./profileConfig');
+const { validateProfile, validateTarget, renderRuntimeConfig, DEFAULT_DNS, TUN_STACKS } = require('./profileConfig');
 const { resolveHostViaDoh } = require('./dohBootstrap');
-const { DEFAULT_CHAIN, createChainGraph } = require('./chainProxy');
+const { DEFAULT_CHAIN, createChainGraph, resolveResidential } = require('./chainProxy');
+const { normalizeResidentialNode } = require('./residentialProxy');
 const { AI_PRESETS, normalizeCustomDomains } = require('./aiPresets');
 
-const EXT_CHAIN_DEFAULTS = { ...DEFAULT_CHAIN, failover: true, aiPresets: ['gemini', 'antigravity'], customDomains: [] };
+const EXT_CHAIN_DEFAULTS = { ...DEFAULT_CHAIN, failover: true, strictNoFallback: false, aiPresets: ['gemini', 'antigravity'], customDomains: [] };
+const MAX_RESIDENTIAL_NODES = 64;
 const ALLOWED_PRESETS = new Set(Object.keys(AI_PRESETS));
 
 function sanitizePresets(value) {
@@ -24,7 +26,7 @@ function sanitizePresets(value) {
 const MAX_BYTES = 8 * 1024 * 1024;
 const LONG_MAX = 9223372036854775807n;
 const DEFAULTS = { mode: 'rule', takeoverMode: 'system-proxy', systemProxy: true, tunMode: false, ipv6: false, blockQuic: true,
-  antigravityPreset: true,
+  antigravityPreset: true, residentialGuard: true,
   tunStack: 'mixed', tcpConcurrent: true, unifiedDelay: true,
   strictRoute: true, dnsHijack: true, privacyDns: false, privacyProvider: 'auto',
   customDns: false, customDnsYaml: DEFAULT_DNS, themeMode: 'system', autoLaunch: false };
@@ -108,9 +110,10 @@ function httpsRequestWithLookup(target, { lookup, headers, signal }) {
   });
 }
 
-function httpsRequestViaProxy(target, { mixedPort, headers, signal }) {
+function httpsRequestViaProxy(target, { mixedPort, headers, signal, verifyTunnel }) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
+    if (!Number.isInteger(mixedPort) || mixedPort < 1 || mixedPort > 65535) throw Error('无效代理端口。');
     const authority = target.hostname + ':' + (target.port || '443');
     const tunnel = http.request({
       host: '127.0.0.1',
@@ -130,13 +133,24 @@ function httpsRequestViaProxy(target, { mixedPort, headers, signal }) {
       }
       if (head.length) socket.unshift(head);
       const secure = tls.connect({
-        socket,
+        socket, signal,
         servername: isIP(target.hostname.replace(/^\[|\]$/g, '')) ? undefined : target.hostname,
         rejectUnauthorized: true,
         ALPNProtocols: ['http/1.1'],
       });
       secure.on('error', reject);
-      secure.once('secureConnect', () => {
+      secure.once('close', () => reject(Error('代理 TLS 隧道已关闭。')));
+      secure.once('secureConnect', async () => {
+        if (verifyTunnel) {
+          try {
+            await verifyTunnel(socket.localPort);
+            signal?.throwIfAborted();
+          } catch (error) {
+            secure.destroy();
+            reject(error);
+            return;
+          }
+        }
         const agent = new http.Agent({ keepAlive: false });
         agent.createConnection = () => secure;
         const req = http.request({
@@ -343,7 +357,7 @@ function createStore(dataDir) {
       const profiles = recoverOrphanProfiles();
       const restored = {
         activeId: profiles[0]?.id ?? '',
-        profiles,
+        profiles, residentialNodes: [],
         selections: {},
         geminiTargets: {},
         dnsTargets: {},
@@ -376,6 +390,7 @@ function createStore(dataDir) {
     const state = {
       activeId,
       profiles: safeProfiles,
+      residentialNodes: Array.isArray(disk.residentialNodes) ? disk.residentialNodes : [],
       selections: isPlainObject(disk.selections) ? disk.selections : {},
       geminiTargets: isPlainObject(disk.geminiTargets) ? disk.geminiTargets : {},
       dnsTargets: isPlainObject(disk.dnsTargets) ? disk.dnsTargets : {},
@@ -386,7 +401,10 @@ function createStore(dataDir) {
           const value = rawCfg[key];
           if (typeof value === typeof config[key] && (key !== 'scope' || ['gemini', 'all', 'select'].includes(value))) config[key] = value;
         }
+        if (typeof rawCfg.exitResidentialId === 'string' && rawCfg.exitResidentialId) config.exitResidentialId = rawCfg.exitResidentialId;
+        if (rawCfg.missingExit === true) config.missingExit = true;
         if (typeof rawCfg.failover === 'boolean') config.failover = rawCfg.failover;
+        if (typeof rawCfg.strictNoFallback === 'boolean') config.strictNoFallback = rawCfg.strictNoFallback;
         if (Array.isArray(rawCfg.aiPresets)) config.aiPresets = sanitizePresets(rawCfg.aiPresets);
         if (Array.isArray(rawCfg.customDomains)) config.customDomains = normalizeCustomDomains(rawCfg.customDomains).valid;
         return [id, config];
@@ -409,6 +427,36 @@ function createStore(dataDir) {
       migrate = true;
     }
   }
+  // Recover the identity of selections saved by versions which only stored a display name,
+  // while the original subscription and its collision suffixes are still available.
+  for (const { id } of initial.profiles) {
+    const chainConfig = initial.chainConfigs[id];
+    const selections = initial.selections[id];
+    if (!chainConfig.enabled || chainConfig.scope !== 'select' || !selections || !Object.values(selections).some(v => typeof v === 'string')) continue;
+    try {
+      const { appliedSummary: { chain } } = renderRuntimeConfig({ rawYaml: fs.readFileSync(rawFile(id), 'utf8'),
+        residentialNodes: initial.residentialNodes, chainConfig });
+      for (const [group, member] of Object.entries(selections)) {
+        if (member !== chain.chainName && member !== chain.effectiveTarget) continue;
+        selections[group] = { syntheticChain: true };
+        migrate = true;
+      }
+    } catch { /* An unreadable profile has no provable synthetic name. */ }
+  }
+  // Replace legacy automatically generated titles before exposing any profile catalogs.
+  const occupied = new Set(initial.residentialNodes.map(n => n.name));
+  const migratedNodes = initial.residentialNodes.map(node => {
+    const oldTitle = Array.from(node.ispTag + ' · ' + node.server).slice(0, 64).join('');
+    if (node.name !== oldTitle && !(node.name.startsWith(oldTitle + ' ') && /^\d+$/.test(node.name.slice(oldTitle.length + 1)))) return node;
+    occupied.delete(node.name);
+    const updated = normalizeResidentialNode({ ...node, name: '' }, [...occupied]);
+    occupied.add(updated.name);
+    return updated;
+  });
+  if (migratedNodes.some((node, i) => node !== initial.residentialNodes[i])) {
+    replaceResidential(initial, migratedNodes);
+    migrate = true;
+  }
   if (migrate) persist(initial);
 
   function find(state, id) {
@@ -427,11 +475,107 @@ function createStore(dataDir) {
     recover();
     return state;
   }
+  // Names are profile-specific. Rebind by residential ID before publishing an edit
+  // so a renamed subscription proxy cannot silently become the configured exit.
+  function rebindResidential(state, pid, oldNames, newNames) {
+    const replacements = new Map();
+    for (const [id, name] of oldNames) {
+      if (newNames.get(id) !== name) replacements.set(name, newNames.get(id) ?? '');
+    }
+    const chain = state.chainConfigs[pid];
+    if (chain) {
+      const exitId = chain.exitResidentialId || [...oldNames].find(([, name]) => name === chain.exit)?.[0];
+      if (exitId && newNames.has(exitId)) {
+        chain.exitResidentialId = exitId;
+      } else if (exitId && chain.enabled && chain.strictNoFallback) {
+        chain.exitResidentialId = exitId;
+        chain.missingExit = true;
+        chain.exit = '';
+      } else if (exitId) {
+        delete chain.exitResidentialId;
+        chain.exit = '';
+        chain.enabled = false;
+      }
+    }
+    for (const key of ['entry', 'exit']) {
+      if (!replacements.has(chain?.[key])) continue;
+      chain[key] = replacements.get(chain[key]);
+      if (!chain[key] && !chain.missingExit) chain.enabled = false;
+    }
+    for (const targets of [state.geminiTargets, state.dnsTargets]) {
+      if (replacements.has(targets[pid])) targets[pid] = replacements.get(targets[pid]);
+    }
+    const selections = state.selections[pid] ?? {};
+    for (const [group, member] of Object.entries(selections)) {
+      if (!replacements.has(member)) continue;
+      if (replacements.get(member)) selections[group] = replacements.get(member);
+      else delete selections[group];
+    }
+  }
+  function updateResidentialBindings(state, id, next, updatedYaml) {
+    let raw, oldNames;
+    try {
+      raw = fs.readFileSync(rawFile(id), 'utf8');
+      oldNames = resolveResidential(raw, state.residentialNodes).nameMap;
+    } catch {
+      // The old YAML cannot identify which same-named proxy a saved chain meant.
+      // Require a fresh selection on repair instead of silently changing its exit.
+      const chain = state.chainConfigs[id];
+      if (chain?.enabled && chain.strictNoFallback) {
+        chain.missingExit = true;
+        chain.exit = '';
+      } else if (chain) chain.enabled = false;
+      return;
+    }
+    rebindResidential(state, id, oldNames, resolveResidential(updatedYaml ?? raw, next).nameMap);
+  }
+  function replaceResidential(state, next) {
+    for (const { id } of state.profiles) updateResidentialBindings(state, id, next);
+    state.residentialNodes = next;
+  }
+  function addResidentialNodes(incomingNodes) {
+    if (!Array.isArray(incomingNodes)) throw Error('住宅 IP 列表无效。');
+    const state = getState();
+    if (incomingNodes.length + state.residentialNodes.length > MAX_RESIDENTIAL_NODES) throw Error('最多保存 64 个住宅 IP。');
+    const names = state.residentialNodes.map(n => n.name);
+    const added = incomingNodes.map(raw => {
+      if (!isPlainObject(raw)) throw Error('住宅 IP 节点数据无效。');
+      const node = normalizeResidentialNode({ ...raw, id: randomUUID() }, names);
+      names.push(node.name);
+      return node;
+    });
+    state.residentialNodes.push(...added);
+    return { added, state: persist(state) };
+  }
+  function saveResidentialNode(patch) {
+    if (!isPlainObject(patch)) throw Error('住宅 IP 节点数据无效。');
+    if (patch.id === undefined || patch.id === null || patch.id === '') {
+      const { added, state } = addResidentialNodes([patch]);
+      return { node: added[0], state };
+    }
+    const state = getState();
+    const index = state.residentialNodes.findIndex(n => n.id === patch.id);
+    if (index < 0) throw Error('住宅 IP 不存在。');
+    const previous = state.residentialNodes[index];
+    const names = state.residentialNodes.filter(n => n !== previous).map(n => n.name);
+    const input = { ...previous, ...patch, id: previous.id, createdAt: previous.createdAt };
+    for (const [key, flag] of [['server', 'keepServer'], ['port', 'keepPort'], ['username', 'keepUsername']]) {
+      if (patch[flag] === true && (patch[key] == null || patch[key] === '')) input[key] = previous[key];
+    }
+    if (patch.keepPassword === true) input.password = previous.password;
+    if (patch.clearUsername === true) input.username = '';
+    if (patch.clearPassword === true) input.password = '';
+    const node = normalizeResidentialNode(input, names);
+    if (node.name === previous.name) state.residentialNodes[index] = node;
+    else replaceResidential(state, state.residentialNodes.map(n => n === previous ? node : n));
+    return { node, state: persist(state) };
+  }
   function save({ existingId, name = '', url = '', text, quotaHeader = '' }) {
     validateProfile(text);
     const state = getState();
     const p = existingId ? find(state, existingId) : { id: randomUUID() };
     const file = rawFile(p.id);
+    if (existingId && state.residentialNodes.length) updateResidentialBindings(state, p.id, state.residentialNodes, text);
     Object.assign(p, { name: name.trim() || nextName(state.profiles, p.id), url,
       quotaHeader, quotaTime: url ? Date.now() : 0, quota: parseQuota(quotaHeader) });
     if (!existingId) { state.profiles.push(p); state.activeId = p.id; }
@@ -444,12 +588,16 @@ function createStore(dataDir) {
     return change(s => {
       find(s, id);
       const raw = fs.readFileSync(rawFile(id), 'utf8');
-      const validated = validateTarget(raw, kind, target);
+      const validated = validateTarget(raw, kind, target, { residentialNodes: s.residentialNodes });
       s[key][id] = validated;
     });
   }
   return {
-    getState, parseQuota,
+    getState, parseQuota, addResidentialNodes, saveResidentialNode,
+    deleteResidentialNode: id => change(s => {
+      if (!s.residentialNodes.some(n => n.id === id)) throw Error('住宅 IP 不存在。');
+      replaceResidential(s, s.residentialNodes.filter(n => n.id !== id));
+    }),
     saveSettings(patch) {
       return change(s => {
         for (const [key, value] of Object.entries(patch)) {
@@ -506,9 +654,9 @@ function createStore(dataDir) {
           if (typeof value !== typeof DEFAULT_CHAIN[key] ||
             (key === 'scope' && !['gemini', 'all', 'select'].includes(value))) throw Error('无效的链式配置。');
           next[key] = value;
-        } else if (key === 'failover') {
-          if (typeof value !== 'boolean') throw Error('无效的容灾设置。');
-          next.failover = value;
+        } else if (key === 'failover' || key === 'strictNoFallback') {
+          if (typeof value !== 'boolean') throw Error('无效的链式容灾设置。');
+          next[key] = value;
         } else if (key === 'aiPresets') {
           next.aiPresets = sanitizePresets(value);
         } else if (key === 'customDomains') {
@@ -517,8 +665,21 @@ function createStore(dataDir) {
           next.customDomains = cleaned.valid;
         }
       }
+      if (next.missingExit && !patch.exit && !next.strictNoFallback) {
+        next.enabled = false;
+        delete next.exitResidentialId;
+        delete next.missingExit;
+      }
       if (next.enabled || patch.entry || patch.exit) {
-        const graph = createChainGraph(fs.readFileSync(rawFile(id), 'utf8'));
+        const graph = createChainGraph(fs.readFileSync(rawFile(id), 'utf8'), { residentialNodes: s.residentialNodes });
+        if (Object.hasOwn(patch, 'exit') && patch.exit) {
+          delete next.missingExit;
+          delete next.exitResidentialId;
+        }
+        if (!next.missingExit) {
+          const exitId = [...graph.residential.nameMap].find(([, name]) => name === next.exit)?.[0];
+          if (exitId) next.exitResidentialId = exitId;
+        }
         if (next.enabled || (next.entry && next.exit)) {
           const analysis = graph.analyze(next);
           if (!analysis.ok) throw Error(analysis.error);
@@ -537,4 +698,4 @@ function createStore(dataDir) {
   };
 }
 
-module.exports = { createStore, parseQuota };
+module.exports = { createStore, parseQuota, httpsRequestViaProxy };

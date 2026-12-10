@@ -467,6 +467,36 @@
           <div class="inline-notice tone-warning" id="chainWarningsBox" hidden></div>
         </div>
 
+        <!-- ISP Static Residential IP Vault (Independent of Subscriptions) -->
+        <div class="glass-card residential-card" id="residentialCard">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">
+                ISP 静态住宅 IP（家宽落地库）
+                <span class="inline-tag tone-isp" id="residentialCountBadge">0 个住宅节点</span>
+              </h2>
+              <p class="card-subtitle">独立于机场订阅持久化，更新或切换订阅永不丢失；支持一键粘贴 <code>ip:port:user:pass</code> / <code>socks5://</code> / <code>http://</code></p>
+            </div>
+            <div class="view-actions">
+              <button class="btn btn-secondary btn-sm" id="checkResidentialExitBtn" type="button">出口体检</button>
+              <button class="btn btn-secondary btn-sm" id="openNewResidentialBtn" type="button">手动添加</button>
+              <button class="btn btn-primary btn-sm" id="openImportResidentialBtn" type="button">＋ 批量粘贴导入</button>
+            </div>
+          </div>
+
+          <div class="residential-exit-bar" id="residentialExitResult" hidden>
+            <div class="exit-bar-main">
+              <span class="status-pill tone-good" id="resExitStatusPill">出口正常</span>
+              <strong class="tabular-nums" id="resExitIpText">--</strong>
+              <button class="btn btn-secondary btn-sm" id="toggleResExitIpBtn" type="button" hidden>显示完整 IP</button>
+              <span class="exit-bar-meta" id="resExitGeoText"></span>
+            </div>
+            <div class="exit-bar-sub" id="resExitMetaText"></div>
+          </div>
+
+          <div class="residential-grid" id="residentialNodesGrid"></div>
+        </div>
+
         <!-- Balanced 2-Column Chain Grid -->
         <div class="chain-grid">
           <!-- Left: Beginner Scene Presets & Smart Low-Latency Optimization -->
@@ -528,10 +558,24 @@
             <div class="setting-row">
               <div class="setting-info">
                 <div class="setting-name">
-                  自动容灾回退（落地异常不断网）
-                  <span class="inline-tag tone-good">更稳</span>
+                  防串 IP 严格模式（严禁回退机房 IP）
+                  <span class="inline-tag tone-isp">住宅推荐</span>
                 </div>
-                <div class="setting-desc">纯净落地偶发波动或掉线时自动切回备用线路，恢复后再自动切回链式落地</div>
+                <div class="setting-desc">开启后住宅/纯净落地断线时直接阻断，绝不偷偷回退到机场机房节点，防止 AI 与跨境账号串 IP 触发风控</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="optChainStrictNoFallback" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="setting-row" id="chainFailoverRow">
+              <div class="setting-info">
+                <div class="setting-name">
+                  自动容灾回退（落地异常不断网）
+                  <span class="inline-tag tone-good" id="chainFailoverTag">更稳</span>
+                </div>
+                <div class="setting-desc" id="chainFailoverDesc">纯净落地偶发波动或掉线时自动切回备用线路，恢复后再自动切回链式落地</div>
               </div>
               <label class="switch">
                 <input type="checkbox" id="optChainFailover" checked />
@@ -793,6 +837,20 @@
               </div>
               <label class="switch">
                 <input type="checkbox" id="optBlockQuic" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-name">
+                  住宅 IP 防泄漏（阻断 WebRTC / STUN）
+                  <span class="inline-tag tone-isp">ISP 防护</span>
+                </div>
+                <div class="setting-desc">使用链式代理或住宅落地时，优先拦截 UDP 3478 / 5349 / 19302 探测端口，防止 WebRTC 暴露真实归属地</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="optResidentialGuard" checked />
                 <span class="slider"></span>
               </label>
             </div>
@@ -1091,6 +1149,122 @@
       <div class="modal-footer">
         <button class="btn btn-secondary" data-close-modal>取消</button>
         <button class="btn btn-danger" id="confirmDeleteBtn">确认删除</button>
+      </div>
+    </div>
+
+    <!-- 8. Batch Import Residential IP Modal -->
+    <div class="modal-card modal-wide" id="modalImportResidential" hidden role="dialog" aria-modal="true" aria-labelledby="modalImportResTitle">
+      <div class="modal-header">
+        <div>
+          <h3 id="modalImportResTitle">批量导入 ISP 住宅 IP</h3>
+          <p class="modal-sub">支持每行一条：<code>ip:port:user:pass</code>、<code>user:pass@ip:port</code>、<code>socks5://</code>、<code>http://</code>、<code>https://</code>（可附 <code>#备注</code>）</p>
+        </div>
+        <button class="icon-close" data-close-modal aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row-2">
+          <div>
+            <label class="field-label" for="resImportProtocol">无协议前缀时的默认协议</label>
+            <select class="text-input select-input" id="resImportProtocol">
+              <option value="socks5" selected>SOCKS5（住宅最常见）</option>
+              <option value="http">HTTP</option>
+              <option value="https">HTTPS (TLS)</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label" for="resImportTag">默认 ISP 标签</label>
+            <select class="text-input select-input" id="resImportTag">
+              <option value="双ISP家宽" selected>双ISP家宽</option>
+              <option value="静态住宅">静态住宅</option>
+              <option value="原生住宅">原生住宅</option>
+              <option value="ISP落地">ISP落地</option>
+              <option value="自定义">自定义</option>
+            </select>
+          </div>
+        </div>
+
+        <label class="field-label" for="resImportTextarea">粘贴住宅 IP 列表（独立存储，不随机场订阅覆盖）</label>
+        <textarea class="code-textarea" id="resImportTextarea" rows="7" spellcheck="false" placeholder="例如：&#10;203.0.113.10:1080:myuser:mypass#美国双ISP家宽&#10;socks5://user:pass@198.51.100.25:10808#英国静态住宅&#10;http://user:pass@isp.example.com:8080#日本原生住宅"></textarea>
+        <p class="field-hint">默认关闭 SOCKS5 UDP 转发（避免廉价住宅不支持 UDP 导致断流），如需开启可在导入后点击卡片「编辑」单独打开。</p>
+        <div class="form-error" id="resImportError" hidden></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal>取消</button>
+        <button class="btn btn-primary" id="confirmImportResBtn">解析并导入</button>
+      </div>
+    </div>
+
+    <!-- 9. Add / Edit Single Residential IP Modal -->
+    <div class="modal-card modal-wide" id="modalEditResidential" hidden role="dialog" aria-modal="true" aria-labelledby="modalEditResTitle">
+      <div class="modal-header">
+        <div>
+          <h3 id="modalEditResTitle">添加住宅 IP 节点</h3>
+          <p class="modal-sub">密码仅保存在本机状态文件，不会出现在界面列表或诊断报告中</p>
+        </div>
+        <button class="icon-close" data-close-modal aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row-2">
+          <div>
+            <label class="field-label" for="resEditName">节点名称（可选）</label>
+            <input type="text" class="text-input" id="resEditName" placeholder="例如：美西双ISP家宽" maxlength="64" />
+          </div>
+          <div>
+            <label class="field-label" for="resEditTag">ISP 标签</label>
+            <select class="text-input select-input" id="resEditTag">
+              <option value="双ISP家宽">双ISP家宽</option>
+              <option value="静态住宅">静态住宅</option>
+              <option value="原生住宅">原生住宅</option>
+              <option value="ISP落地">ISP落地</option>
+              <option value="自定义">自定义</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-3">
+          <div>
+            <label class="field-label" for="resEditProtocol">协议</label>
+            <select class="text-input select-input" id="resEditProtocol">
+              <option value="socks5">SOCKS5</option>
+              <option value="http">HTTP</option>
+              <option value="https">HTTPS (TLS)</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label" for="resEditServer">服务器 IP / 域名</label>
+            <input type="text" class="text-input" id="resEditServer" placeholder="203.0.113.10" autocomplete="off" />
+          </div>
+          <div>
+            <label class="field-label" for="resEditPort">端口</label>
+            <input type="number" class="text-input" id="resEditPort" min="1" max="65535" placeholder="1080" />
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label" for="resEditUser">用户名（可选）</label>
+            <input type="text" class="text-input" id="resEditUser" placeholder="无认证可留空" autocomplete="off" />
+          </div>
+          <div>
+            <label class="field-label" for="resEditPass">密码（可选）</label>
+            <input type="password" class="text-input" id="resEditPass" placeholder="无认证可留空" autocomplete="new-password" />
+          </div>
+        </div>
+
+        <div class="res-edit-toggles">
+          <label class="res-check-pill"><input type="checkbox" id="resEditUdp" /> 启用 UDP 转发（仅 SOCKS5）</label>
+          <label class="res-check-pill"><input type="checkbox" id="resEditTls" /> 启用 TLS（HTTPS 自动开启）</label>
+          <label class="res-check-pill"><input type="checkbox" id="resEditSkipVerify" /> 跳过证书校验（仅自签代理）</label>
+          <label class="res-check-pill" id="resEditClearPassWrap" hidden><input type="checkbox" id="resEditClearPass" /> 清除已保存密码</label>
+        </div>
+
+        <label class="field-label" for="resEditNote">备注（可选，如归属地 / 到期日）</label>
+        <input type="text" class="text-input" id="resEditNote" placeholder="例如：洛杉矶 AT&T 双ISP · 2027-01到期" maxlength="128" />
+        <div class="form-error" id="resEditError" hidden></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal>取消</button>
+        <button class="btn btn-primary" id="confirmSaveResBtn">保存住宅节点</button>
       </div>
     </div>
   </div>

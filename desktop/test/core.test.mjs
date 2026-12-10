@@ -9,6 +9,7 @@ import https from 'node:https';
 import tls from 'node:tls';
 import { once } from 'node:events';
 import net from 'node:net';
+import dgram from 'node:dgram';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { runInThisContext } from 'node:vm';
@@ -166,7 +167,7 @@ test('chain settings persist independently, reject invalid patches and clean up 
   store.setChainConfig(id, { ...chainOptions, rendererExtension: true });
   assert.throws(() => store.setChainConfig(id, { entry: 'Main' }));
   const saved = core('store').createStore(dir).getState().chainConfigs[id];
-  assert.deepEqual(saved, { ...chainOptions, scope: 'gemini', failover: true, aiPresets: ['gemini', 'antigravity'], customDomains: [] });
+  assert.deepEqual(saved, { ...chainOptions, scope: 'gemini', failover: true, strictNoFallback: false, aiPresets: ['gemini', 'antigravity'], customDomains: [] });
   store.setChainConfig(id, { failover: true, aiPresets: ['gemini', 'chatgpt', 'claude'], customDomains: ['https://Perplexity.AI/search'] });
   const extended = core('store').createStore(dir).getState().chainConfigs[id];
   assert.deepEqual(extended.aiPresets, ['gemini', 'chatgpt', 'claude']);
@@ -205,17 +206,35 @@ test('chain optimizer shortlists by known delay and ranks measured end-to-end re
 test('chain IPC keeps a running GLOBAL selection and opens one private controller per benchmark', { skip: process.platform !== 'win32', timeout: 45000 }, async t => {
   // Drive the production main/preload IPC contract without taking over the host's system proxy.
   const { store, dir } = tempStore(t);
-  const origin = https.createServer(loopbackTls, (_req, res) => setTimeout(() => res.writeHead(204).end(), 25));
+  const observedIp = '203.0.113.87';
+  const checkedHosts = [];
+  let firstResponse = 'valid', secondResponse = 'valid';
+  const origin = https.createServer(loopbackTls, (req, res) => {
+    if (!['ipwho.is', 'ipapi.co'].includes(req.headers.host)) {
+      setTimeout(() => res.writeHead(204).end(), 25);
+      return;
+    }
+    checkedHosts.push([req.headers.host, req.url]);
+    const response = req.headers.host === 'ipwho.is' ? firstResponse : secondResponse;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    if (response === 'oversize') return res.end(' '.repeat(32768) + JSON.stringify({ ip: observedIp }));
+    if (response === 'invalid') return res.end('{"ip": "' + observedIp + '"} invalid');
+    if (response === 'stall') return;
+    res.end(JSON.stringify(req.headers.host === 'ipwho.is'
+      ? { ip: observedIp, success: true, country: 'Example', connection: { isp: 'Fixture ISP', org: 'Test Org', asn: 64500 } }
+      : { ip: observedIp, country_name: 'Backup', org: 'Backup ISP', asn: 'AS64501' }));
+  });
   const port = await serverPort(t, origin);
   const entryRelay = http.createServer(), exitRelay = http.createServer(), entryConnections = new Set();
   let exitPort, allowDirectExit = true;
   function forward(req, socket, head) {
     const [name, dest] = req.url.split(':');
-    if (name !== '127.0.0.1' || ![port, exitPort].includes(Number(dest))) return socket.destroy();
+    const checker = this === exitRelay && ['ipwho.is', 'ipapi.co'].includes(name) && dest === '443';
+    if (!checker && (name !== '127.0.0.1' || ![port, exitPort].includes(Number(dest)))) return socket.destroy();
     if (this === exitRelay && !allowDirectExit && !entryConnections.has(socket.remotePort)) {
       return socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n');
     }
-    const upstream = net.connect(Number(dest), name, () => {
+    const upstream = net.connect(checker ? port : Number(dest), checker ? '127.0.0.1' : name, () => {
       if (this === entryRelay && Number(dest) === exitPort) {
         const sourcePort = upstream.localPort;
         entryConnections.add(sourcePort);
@@ -248,7 +267,7 @@ test('chain IPC keeps a running GLOBAL selection and opens one private controlle
     loadFile(file) { contents.mainFrame.url = pathToFileURL(file).href; ready.resolve(); }
     on() {} once() {} isDestroyed() { return false; }
   }
-  const app = { requestSingleInstanceLock: () => true, getPath: () => dir, getAppPath: () => path.resolve(path.dirname(mainPath), '..'),
+  const app = { requestSingleInstanceLock: () => true, getVersion: () => '1.0.0', getPath: () => dir, getAppPath: () => path.resolve(path.dirname(mainPath), '..'),
     setAppUserModelId() {}, on() {}, whenReady: () => Promise.resolve() };
   const hostProcess = { platform: process.platform, on() {} };
   const replacements = {
@@ -332,6 +351,90 @@ test('chain IPC keeps a running GLOBAL selection and opens one private controlle
   assert.ok(offline.ok && offline.chainMs > 0);
   assert.equal(offline.exitDirectMs, null);
   assert.equal(starts.length, 4);
+  assert.equal((await api.checkResidentialExit()).ok, false);
+  const imported = await api.importResidentialNodes({ text: 'https://guest:fixture-hidden@home.example:443#Home' });
+  assert.equal(imported.added[0].hasPassword, true);
+  for (const value of ['guest', 'home.example']) assert.ok(!JSON.stringify(imported).includes(value));
+  for (const n of [imported.added[0], imported.state.residentialNodes[0]]) {
+    for (const key of ['username', 'server', 'password', 'port']) assert.ok(!Object.hasOwn(n, key));
+  }
+  assert.ok(!JSON.stringify(imported).includes('fixture-hidden'));
+  assert.equal(imported.state.profiles[0].chainCatalog.exits[0].recommendedRole, 'exit');
+  const edited = await api.saveResidentialNode({ id: imported.added[0].id, keepPassword: true, password: '' });
+  assert.equal(edited.node.hasPassword, true);
+  assert.ok(!JSON.stringify(edited).includes('fixture-hidden'));
+  await api.saveResidentialNode({ id: edited.node.id, protocol: 'http', server: '127.0.0.1', port: exitPort, tls: false, clearUsername: true, clearPassword: true });
+  await api.setChainConfig({ enabled: true, scope: 'gemini', entry: 'Entry A', exit: 'Home', strictNoFallback: true, failover: true });
+  await api.connect();
+  try {
+    // The local origin's certificate has www.gstatic.com as its DNS SAN.
+    const connectTls = tls.connect;
+    const tlsFixture = t.mock.method(tls, 'connect', options => {
+      if (!['ipwho.is', 'ipapi.co'].includes(options.servername)) return connectTls(options);
+      assert.equal(options.rejectUnauthorized, true);
+      return connectTls({ ...options, ca: loopbackTls.cert,
+        checkServerIdentity: (_name, cert) => tls.checkServerIdentity('www.gstatic.com', cert) });
+    });
+    try {
+      const primary = await api.checkResidentialExit();
+      assert.equal(primary.ok, true);
+      assert.equal(primary.probeRoute, 'chain');
+      assert.equal(primary.ip, observedIp);
+      assert.equal(primary.maskedIp, '203.0.*.*');
+      assert.equal(primary.asn, 'AS64500');
+      assert.equal(primary.isp, 'Fixture ISP');
+      assert.ok(primary.chainEnabled && primary.isResidentialExit && primary.strictNoFallback);
+      firstResponse = 'oversize';
+      const backup = await api.checkResidentialExit();
+      assert.equal(backup.country, 'Backup');
+      assert.equal(backup.asn, 'AS64501');
+      firstResponse = 'stall';
+      const delayed = await api.checkResidentialExit();
+      assert.equal(delayed.country, 'Backup');
+      assert.ok(delayed.latencyMs < 6000);
+      firstResponse = secondResponse = 'invalid';
+      const failure = await api.checkResidentialExit();
+      assert.equal(failure.ok, false);
+      assert.ok(!failure.error.includes(observedIp));
+      assert.deepEqual(checkedHosts, [['ipwho.is', '/'], ...Array.from({ length: 3 }, () => [['ipwho.is', '/'], ['ipapi.co', '/json/']]).flat()]);
+      assert.ok(!fs.readFileSync(path.join(dir, 'state.json'), 'utf8').includes(observedIp));
+      assert.ok(!(await api.exportDiagnostics({ copy: false })).text.includes(observedIp));
+      await api.disconnect();
+      await api.setChainConfig({ enabled: false });
+      store.setSelection(activeId, 'GLOBAL', 'Exit');
+      firstResponse = 'valid';
+      allowDirectExit = true;
+      await api.connect();
+      const ordinary = await api.checkResidentialExit();
+      assert.equal(ordinary.ip, observedIp);
+      assert.equal(ordinary.probeRoute, 'default');
+      assert.equal(ordinary.isResidentialExit, false);
+      assert.equal(ordinary.strictNoFallback, false);
+      await api.disconnect();
+      await api.setChainConfig({ enabled: true });
+      await api.connect();
+    } finally { tlsFixture.mock.restore(); }
+  } finally { await api.disconnect(); }
+  assert.deepEqual((await api.deleteResidentialNode(edited.node.id)).state.residentialNodes, []);
+  await assert.rejects(api.connect(), /住宅落地已被删除/);
+  await api.setChainConfig({ exit: 'Exit', scope: 'select' });
+  await api.connect();
+  try {
+    assert.deepEqual(await api.selectNode('GLOBAL', '链式落地'), { ok: true });
+  } finally { await api.disconnect(); }
+  const revised = yaml.load(store.readRawProfile(activeId));
+  revised.proxies.push({ ...revised.proxies[0], name: '链式落地' });
+  store.importYaml({ existingId: activeId, text: yaml.dump(revised) });
+  const resumed = await api.connect();
+  try {
+    assert.equal(resumed.appliedSettings.chain.chainName, '链式落地 2');
+    assert.equal((await api.getGroups()).find(g => g.name === 'GLOBAL').now, '链式落地 2');
+  } finally { await api.disconnect(); }
+  store.setSelection(activeId, 'GLOBAL', 'removed upstream');
+  try {
+    await assert.rejects(api.connect(), /策略组.*出口/);
+    assert.equal((await api.getBootstrap()).status.state, 'error');
+  } finally { await api.disconnect(); }
 });
 
 test('bundled Mihomo validates the rendered config and actually traverses Entry -> Exit -> Target', { skip: process.platform !== 'win32', timeout: 20000 }, async t => {
@@ -467,6 +570,182 @@ test('website DoH routing cannot loop node bootstrap, manual DNS and TUN follow 
   const custom = config({ settings: { customDns: true, customDnsYaml: 'dns: {nameserver: [192.0.2.1]}' } });
   assert.deepEqual(custom.dns.nameserver, ['192.0.2.1']);
   assert.throws(() => core('profileConfig').validateDnsOverride('dns: {nameserver: []}'));
+});
+
+const home = { name: 'Home', protocol: 'socks5', server: 'home.example', port: 1080, username: 'fixture-user', password: 'fixture-password' };
+const stunRules = core('residentialProxy').STUN_BLOCK_RULES;
+
+test('residential store keeps identity, credentials and targets across subscription changes', t => {
+  const { store, dir } = tempStore(t);
+  assert.equal(store.getState().settings.residentialGuard, true);
+  const { activeId } = store.importYaml({ text: chainRaw });
+  const { added } = store.addResidentialNodes([home, home]);
+  assert.deepEqual(added.map(n => n.name), ['Home', 'Home 2']);
+  store.setGeminiTarget(activeId, 'Home');
+  store.setChainConfig(activeId, { ...chainOptions, exit: 'Home', failover: true, strictNoFallback: true });
+  const refreshed = chainRaw.replace('name: Exit', 'name: Home').replace('Via, Exit', 'Via, Home');
+  store.importYaml({ existingId: activeId, text: refreshed });
+  const second = store.importYaml({ text: chainRaw }).activeId;
+  store.setActiveProfile(activeId);
+  store.deleteProfile(second);
+  const fresh = core('store').createStore(dir);
+  assert.deepEqual(fresh.getState().residentialNodes, added);
+  assert.equal(fresh.getState().geminiTargets[activeId], 'Home 2');
+  assert.equal(fresh.getState().chainConfigs[activeId].exit, 'Home 2');
+  assert.equal(fresh.getState().chainConfigs[activeId].strictNoFallback, true);
+  const edited = fresh.saveResidentialNode({ id: added[0].id, name: 'New', password: '', keepPassword: true });
+  assert.equal(edited.node.password, home.password);
+  assert.equal(edited.state.chainConfigs[activeId].exit, 'New');
+  assert.throws(() => fresh.setChainConfig(activeId, { strictNoFallback: 'true' }));
+  fresh.deleteResidentialNode(edited.node.id);
+  const blocked = core('store').createStore(dir).getState().chainConfigs[activeId];
+  assert.equal(blocked.enabled, true);
+  assert.equal(blocked.missingExit, true);
+  assert.equal(blocked.exitResidentialId, edited.node.id);
+  assert.equal(blocked.exit, '');
+  assert.throws(() => config({ rawYaml: refreshed, chainConfig: blocked }), /住宅落地已被删除/);
+  assert.throws(() => config({ rawYaml: refreshed, chainConfig: { ...blocked, missingExit: false, exit: 'Home' } }), /住宅落地已被删除/);
+  const repaired = fresh.setChainConfig(activeId, { exit: 'Home' }).chainConfigs[activeId];
+  assert.ok(!repaired.missingExit && !repaired.exitResidentialId);
+  assert.doesNotThrow(() => config({ rawYaml: refreshed, chainConfig: repaired }));
+  assert.equal(fresh.getState().geminiTargets[activeId], '');
+  assert.deepEqual(fresh.getState().residentialNodes, [added[1]]);
+});
+
+test('residential edits survive an in-flight subscription refresh and deletion of the subscription', async t => {
+  const { store, dir } = tempStore(t);
+  const reply = Promise.withResolvers();
+  t.mock.method(globalThis, 'fetch', () => reply.promise);
+  const { activeId } = store.importYaml({ text: chainRaw });
+  const updating = store.importSubscription({ existingId: activeId, url: 'https://subscription.example/feed' });
+  const { node } = store.saveResidentialNode(home);
+  store.setChainConfig(activeId, { ...chainOptions, exit: node.name, strictNoFallback: true });
+  reply.resolve(new Response(chainRaw.replaceAll('Exit', 'Home')));
+  const updated = await updating;
+  assert.equal(updated.chainConfigs[activeId].exit, 'Home 2');
+  assert.deepEqual(store.deleteProfile(activeId).residentialNodes, [node]);
+  assert.deepEqual(core('store').createStore(dir).getState().residentialNodes, [node]);
+});
+
+test('a missing profile file cannot block residential credential edits or deletion', t => {
+  const { dir, store } = tempStore(t);
+  const { activeId } = store.importYaml({ text: chainRaw });
+  const { node } = store.saveResidentialNode({ ...home, name: 'Exit' });
+  store.setChainConfig(activeId, { ...chainOptions, exit: 'Exit 2' });
+  fs.unlinkSync(path.join(dir, 'profiles', activeId, 'import.yaml'));
+  assert.equal(store.saveResidentialNode({ id: node.id, password: 'new' }).node.password, 'new');
+  const state = store.deleteResidentialNode(node.id);
+  assert.equal(state.chainConfigs[activeId].enabled, false);
+  assert.deepEqual(state.residentialNodes, []);
+});
+
+test('residential imports and edits enforce validation and the 64-node limit atomically', t => {
+  const { store } = tempStore(t);
+  assert.throws(() => store.addResidentialNodes([home, { ...home, port: 0 }]), /端口/);
+  assert.deepEqual(store.getState().residentialNodes, []);
+  const { node } = store.saveResidentialNode(home);
+  assert.throws(() => store.saveResidentialNode({ id: 'missing', ...home }), /不存在/);
+  assert.throws(() => store.addResidentialNodes(Array(64).fill(home)), /64/);
+  assert.equal(store.getState().residentialNodes.length, 1);
+  store.addResidentialNodes(Array(63).fill(home));
+  assert.throws(() => store.saveResidentialNode(home), /64/);
+  assert.equal(store.saveResidentialNode({ id: node.id, password: 'changed' }).node.password, 'changed');
+});
+
+test('residential catalog and probes use collision-safe names and bounded metadata', () => {
+  const residentialNodes = [{ ...home, id: 'res', name: 'Exit' }];
+  const options = { rawYaml: chainRaw, residentialNodes, entry: 'Entry', exit: 'Exit 2', ipv6: true, strictNoFallback: false, failover: true };
+  const api = core('chainProxy');
+  const first = api.extractChainCatalog(chainRaw, options).exits[0];
+  assert.deepEqual(first, { name: 'Exit 2', type: 'socks5', residentialId: 'res', isResidential: true, ispTag: '自定义', maskedEndpoint: 'ho***.example:1080', udp: false });
+  const analysis = api.analyzeChain(options);
+  assert.equal(analysis.isResidentialExit, true);
+  for (const expected of [/IPv6/, /QUIC/, /回退/]) assert.match(analysis.warnings.join(' '), expected);
+  assert.doesNotMatch(api.analyzeChain({ ...options, strictNoFallback: true }).warnings.join(' '), /回退/);
+  assert.equal(api.buildChainedProxy(options).proxyNode.password, home.password);
+  assert.equal(api.prepareChainProbes(options).nodes[0]['dialer-proxy'], 'Entry');
+});
+
+test('residential names preserve subscription actions, lexical names and include-all filters', () => {
+  const rawYaml = 'proxies: [{name: 2025-01-01, type: http, server: 127.0.0.1, port: 80}]\n' +
+    "proxy-groups: [{name: Via, type: select, include-all: true, exclude-filter: 'old'}]\nrules: ['MATCH,Via']";
+  const residentialNodes = ['2025-01-01', 'DIRECT', 'Home.*'].map((name, i) => ({ ...home, id: String(i), name }));
+  const { exits } = core('chainProxy').extractChainCatalog(rawYaml, { residentialNodes });
+  assert.deepEqual(exits.map(n => n.name), ['2025-01-01 2', 'DIRECT 2', 'Home.*', '2025-01-01']);
+  const chainConfig = { enabled: true, entry: 'Via', exit: 'Home.*', scope: 'all', failover: true, strictNoFallback: true };
+  const cfg = config({ rawYaml, residentialNodes, chainConfig, probeNodes: [{ name: '单跳基线', type: 'http', server: 'localhost', port: 8888 }] });
+  const filters = cfg['proxy-groups'][0]['exclude-filter'].split('\x60').map(pattern => new RegExp(pattern, 'u'));
+  for (const name of ['old', 'Home.*', '单跳基线', cfg.proxies.at(-1).name]) assert.ok(filters.some(re => re.test(name)));
+  for (const name of ['HomeXYZ', '2025-01-01']) assert.ok(filters.every(re => !re.test(name)));
+});
+
+test('residential imports cannot take over an existing generated default selector', t => {
+  const { store } = tempStore(t), rawYaml = 'proxies: [{name: Relay, type: http, server: 127.0.0.1, port: 80}]';
+  const { activeId } = store.importYaml({ text: rawYaml });
+  store.setGeminiTarget(activeId, '代理节点');
+  const { state } = store.saveResidentialNode({ ...home, name: '代理节点' });
+  const cfg = config({ rawYaml, residentialNodes: state.residentialNodes, geminiTarget: state.geminiTargets[activeId] });
+  assert.equal(cfg['proxy-groups'][0].name, '代理节点');
+  assert.equal(cfg.proxies.at(-1).name, '代理节点 2');
+  assert.ok(cfg.rules.includes('DOMAIN,gemini.google.com,代理节点'));
+});
+
+test('residential injection preserves inline provider payloads in provider-only profiles', () => {
+  const rawYaml = "proxy-providers: {feed: {type: inline, payload: [{name: Home, type: http, server: 127.0.0.1, port: 80}]}}";
+  const cfg = config({ rawYaml, residentialNodes: [home] });
+  assert.deepEqual(cfg.proxies.map(n => n.name), ['Home 2']);
+  assert.equal(cfg['proxy-providers'].feed.payload[0].name, 'Home');
+  assert.deepEqual(cfg['proxy-groups'][0].use, ['feed']);
+});
+
+test('residential guard puts each STUN reject before MATCH in rule and guarded global modes', () => {
+  const base = { rawYaml: chainRaw + '  - ' + stunRules[0] + '\n', residentialNodes: [home] };
+  for (const mode of ['rule', 'global', 'direct']) {
+    for (const residentialGuard of [true, false]) {
+      const { yaml: out, appliedSummary } = core('profileConfig').renderRuntimeConfig({ ...opts, ...base, settings: { mode, residentialGuard, blockQuic: false } });
+      const rules = yaml.load(out).rules, active = mode !== 'direct' && residentialGuard;
+      assert.equal(appliedSummary.residentialGuardActive, active);
+      assert.equal(appliedSummary.residentialCount, 1);
+      assert.equal(rules.filter(r => r === stunRules[0]).length, 1);
+      for (const r of stunRules) assert.equal(rules.slice(0, rules.findIndex(r => r.startsWith('MATCH,'))).includes(r), active);
+    }
+  }
+  assert.ok(config({ rawYaml: chainRaw, chainConfig: chainOptions }).rules.includes(stunRules[2]));
+  assert.ok(!config({ rawYaml: chainRaw }).rules.includes(stunRules[2]));
+});
+
+test('residential strict config validates in bundled Mihomo for SOCKS5 and HTTPS', { skip: process.platform !== 'win32' }, async t => {
+  const { dir } = tempStore(t);
+  const binary = require('../src/system/coreRunner').resolveBinaryPath();
+  const file = path.join(dir, 'check.yaml');
+  const residentialNodes = ['socks5', 'http', 'https'].map(protocol => ({ ...home, name: protocol, protocol }));
+  const rawYaml = 'proxies: [{name: Relay, type: http, server: 127.0.0.1, port: 8181}]\n' +
+    "dns: {enable: true, nameserver: ['https://resolver.example/dns-query#Relay']}\n";
+  for (const exit of ['socks5', 'https']) {
+    const chainConfig = { enabled: true, entry: 'Relay', exit, scope: 'all', strictNoFallback: true, failover: true };
+    const result = core('profileConfig').renderRuntimeConfig({ ...opts, rawYaml, residentialNodes, chainConfig });
+    const cfg = yaml.load(result.yaml), chain = result.appliedSummary.chain;
+    assert.equal(chain.strictNoFallback, true);
+    assert.equal(chain.isResidentialExit, true);
+    assert.equal(chain.failoverActive, false);
+    assert.equal(chain.effectiveTarget, chain.chainName);
+    assert.ok(!cfg['proxy-groups'].some(g => g.type === 'fallback'));
+    assert.equal(cfg.proxies.at(-1)['dialer-proxy'], 'Relay');
+    assert.equal(cfg.proxies.find(p => p.name === 'https').tls, true);
+    assert.equal(cfg.proxies.find(p => p.name === 'http').type, 'http');
+    assert.deepEqual(cfg.dns['proxy-server-nameserver'], ['https://resolver.example/dns-query']);
+    for (const rule of stunRules) assert.ok(cfg.rules.includes(rule));
+    fs.writeFileSync(file, result.yaml);
+    await promisify(execFile)(binary, ['-t', '-d', dir, '-f', file], { windowsHide: true, timeout: 5000 });
+  }
+});
+
+test('residential diagnostics only expose count and flags', () => {
+  const report = core('diagnostics').exportRedactedDiagnostics({ residentialCount: 1, strictNoFallback: true,
+    settings: { residentialGuard: false }, residentialNodes: [home] });
+  for (const field of ['住宅 IP 数量 1', '住宅防泄漏 关闭', '防串 IP 严格模式 开启']) assert.ok(report.includes(field));
+  for (const value of [home.server, home.username, home.password]) assert.ok(!report.includes(value));
+  assert.ok(!core('diagnostics').exportRedactedDiagnostics({ residentialCount: home.server }).includes(home.server));
 });
 
 function tempStore(t) {
@@ -967,4 +1246,153 @@ test('TUN mode auto-enables DNS with fake-ip when subscription omits a dns secti
   assert.equal(cfg.dns.enable, true);
   assert.equal(cfg.dns['enhanced-mode'], 'fake-ip');
   assert.ok(Array.isArray(cfg.dns.nameserver) && cfg.dns.nameserver.length > 0);
+});
+
+test('guarded global mode and rule mode protect custom UDP ports and loopback IPC', () => {
+  for (const mode of ['global', 'rule']) {
+    for (const strictNoFallback of [false, true]) {
+      const chainConfig = { ...chainOptions, scope: 'gemini', strictNoFallback, failover: !strictNoFallback ? false : true,
+        aiPresets: ['gemini', 'antigravity'], customDomains: ['private.test'] };
+      const result = core('profileConfig').renderRuntimeConfig({ ...opts, rawYaml: chainRaw, chainConfig, chainProbePort: 15789,
+        settings: { mode, blockQuic: false, residentialGuard: !strictNoFallback } });
+      const cfg = yaml.load(result.yaml), { chain, guardedGlobal } = result.appliedSummary;
+      assert.equal(cfg.mode, 'rule');
+      assert.equal(result.appliedSummary.mode, mode);
+      assert.equal(guardedGlobal, mode === 'global');
+      assert.deepEqual(cfg.listeners, [{ name: 'lunelle-chain-probe', type: 'mixed', listen: '127.0.0.1',
+        port: 15789, proxy: chain.chainName, users: [] }]);
+      const predicates = ['DOMAIN,gemini.google.com', 'DOMAIN-SUFFIX,private.test',
+        'AND,((PROCESS-NAME,Antigravity.exe),(NOT,((IP-CIDR,127.0.0.0/8,no-resolve))),(NOT,((IP-CIDR6,::1/128,no-resolve))))'];
+      for (const predicate of predicates) {
+        const at = cfg.rules.indexOf(predicate + ',' + chain.chainName);
+        assert.ok(at > 0);
+        assert.equal(cfg.rules[at - 1], 'AND,((NETWORK,UDP),(' + predicate + ')),REJECT');
+      }
+      const loopback = 'AND,((PROCESS-NAME,Antigravity.exe),(OR,((IP-CIDR,127.0.0.0/8,no-resolve),(IP-CIDR6,::1/128,no-resolve)))),DIRECT';
+      assert.ok(cfg.rules.includes(loopback), 'protected loopback IPC must not reach the default proxy');
+      assert.equal(cfg.rules.at(-1), 'MATCH,' + (mode === 'global' ? 'GLOBAL' : 'Main'));
+      const all = config({ rawYaml: chainRaw, chainConfig: { ...chainConfig, scope: 'all' }, settings: { mode } });
+      assert.deepEqual(all.rules.slice(-2), ['NETWORK,UDP,REJECT', 'MATCH,' + chain.chainName]);
+      if (mode === 'rule') {
+        const index = all.rules.indexOf('DOMAIN-SUFFIX,cn,DIRECT');
+        assert.ok(index >= 0 && index < all.rules.length - 2);
+      }
+    }
+  }
+});
+
+test('redacted residential edits retain and explicitly clear credentials', t => {
+  const { store } = tempStore(t);
+  const { node } = store.saveResidentialNode(home);
+  const kept = store.saveResidentialNode({ id: node.id, server: '', port: '', username: '', password: '',
+    keepServer: true, keepPort: true, keepUsername: true, keepPassword: true }).node;
+  assert.deepEqual(kept, node);
+  assert.equal(store.saveResidentialNode({ id: node.id, password: 'placeholder', keepPassword: true }).node.password, node.password);
+  const cleared = store.saveResidentialNode({ id: node.id, keepUsername: true, keepPassword: true,
+    clearUsername: true, clearPassword: true }).node;
+  assert.equal(cleared.username, '');
+  assert.equal(cleared.password, '');
+});
+
+test('legacy default titles and saved synthetic selections survive migration and a subscription collision', t => {
+  const { store, dir } = tempStore(t);
+  const { activeId } = store.importYaml({ text: chainRaw });
+  const legacyName = '静态住宅 · 203.0.113.7';
+  const { node } = store.saveResidentialNode({ ...home, name: legacyName, ispTag: '静态住宅', server: '203.0.113.7' });
+  store.setChainConfig(activeId, { ...chainOptions, scope: 'select', exit: legacyName, strictNoFallback: true });
+  store.setSelection(activeId, 'Main', '链式落地 2');
+  const restarted = core('store').createStore(dir);
+  const updated = restarted.importYaml({ existingId: activeId, text: chainRaw.replace('name: Exit', 'name: 链式落地 2').replace('Via, Exit', 'Via, 链式落地 2') });
+  assert.equal(updated.residentialNodes[0].name, '静态住宅 · 203.0.*.*:' + home.port);
+  assert.equal(updated.chainConfigs[activeId].exitResidentialId, node.id);
+  assert.equal(updated.chainConfigs[activeId].exit, updated.residentialNodes[0].name);
+  assert.deepEqual(updated.selections[activeId].Main, { syntheticChain: true });
+});
+
+test('strict deletion can be recovered by explicitly turning strict protection off', t => {
+  const { store } = tempStore(t);
+  const { activeId } = store.importYaml({ text: chainRaw });
+  const { node } = store.saveResidentialNode(home);
+  store.setChainConfig(activeId, { ...chainOptions, exit: node.name, strictNoFallback: true });
+  store.deleteResidentialNode(node.id);
+  const chain = store.setChainConfig(activeId, { strictNoFallback: false }).chainConfigs[activeId];
+  assert.equal(chain.enabled, false);
+  assert.doesNotThrow(() => config({ rawYaml: chainRaw, chainConfig: chain }));
+});
+
+test('bundled Mihomo rejects protected UDP on 8080 and 5353 in rule and guarded global mode',
+  { skip: process.platform !== 'win32', timeout: 30000 }, async t => {
+    const { dir } = tempStore(t);
+    const { allocatePorts, resolveBinaryPath } = require('../src/system/coreRunner');
+    const file = path.join(dir, 'udp.yaml');
+    const domain = Buffer.from('gemini.google.com');
+    const socket = dgram.createSocket('udp4');
+    t.after(() => socket.close());
+    const rawYaml = `proxies:
+  - {name: Entry, type: http, server: 127.0.0.1, port: 1}
+  - {name: Exit, type: http, server: 127.0.0.1, port: 2}
+rules: [ 'MATCH,Entry' ]
+`;
+    for (const mode of ['rule', 'global']) {
+      for (const scope of ['gemini', 'all']) {
+        const { mixedPort, controllerPort, controllerSecret } = await allocatePorts({ preferredMixedPort: 0 });
+        fs.writeFileSync(file, render({ rawYaml, mixedPort, controllerSecret, controllerAddr: '127.0.0.1:' + controllerPort,
+          chainConfig: { enabled: true, entry: 'Entry', exit: 'Exit', scope, strictNoFallback: true },
+          settings: { mode, blockQuic: false } }));
+        const child = spawn(resolveBinaryPath(), ['-d', dir, '-f', file], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+        const closed = once(child, 'close');
+        let logs = '';
+        child.stdout.on('data', data => { logs += data; });
+        child.stderr.on('data', data => { logs += data; });
+        const client = core('mihomoClient').createMihomoClient({ port: controllerPort, secret: controllerSecret });
+        try {
+          await client.waitReady(5000);
+          for (const port of [8080, 5353]) {
+            const frame = Buffer.concat([Buffer.from([0, 0, 0, 3, domain.length]), domain, Buffer.from([port >> 8, port & 255, 1])]);
+            const rejected = () => logs.split('\n').some(line => line.includes('gemini.google.com:' + port) && line.includes('REJECT'));
+            const deadline = Date.now() + 2000;
+            while (!rejected() && Date.now() < deadline) {
+              socket.send(frame, mixedPort, '127.0.0.1');
+              await new Promise(resolve => setTimeout(resolve, 50));
+            }
+            assert.ok(rejected(), mode + '/' + scope + ' UDP ' + port + '\n' + logs);
+          }
+        } finally {
+          client.closeAll();
+          child.kill();
+          await closed;
+        }
+      }
+    }
+  });
+
+test('guarded all-scope global mode rejects UDP even when TCP failover is enabled', () => {
+  const cfg = config({ rawYaml: chainRaw, settings: { mode: 'global' },
+    chainConfig: { ...chainOptions, scope: 'all', strictNoFallback: false, failover: true } });
+  assert.deepEqual(cfg.rules.slice(-2), ['NETWORK,UDP,REJECT', 'MATCH,链式容灾']);
+});
+
+test('UDP-capable strict chains continue to route UDP to the selected chain', () => {
+  const rawYaml = yaml.dump({ proxies: ['Entry', 'Exit'].map(name => ({ name, type: 'socks5', udp: true, server: '127.0.0.1', port: 1080 })),
+    rules: ['MATCH,Entry'] });
+  const cfg = config({ rawYaml, settings: { mode: 'global', blockQuic: false },
+    chainConfig: { enabled: true, entry: 'Entry', exit: 'Exit', strictNoFallback: true, scope: 'all' } });
+  assert.equal(cfg.rules.at(-1), 'MATCH,链式落地');
+  assert.ok(!cfg.rules.includes('NETWORK,UDP,REJECT'));
+});
+
+test('residential numeric names resolve identically in catalogs, targets and active configs', () => {
+  const rawYaml = 'proxies: [{name: 001234, type: http, server: localhost, port: 80}, {name: Entry, type: http, server: localhost, port: 81}]';
+  const residentialNodes = ['1234', '001234', 'PASS-RULE'].map(name => ({ ...home, name, id: name }));
+  const names = ['1234', '001234 2', 'PASS-RULE 2'];
+  const catalog = core('chainProxy').extractChainCatalog(rawYaml, { residentialNodes });
+  assert.deepEqual(catalog.exits.filter(n => n.isResidential).map(n => n.name), names);
+  assert.deepEqual(core('profileConfig').extractTargets(rawYaml, { residentialNodes }).slice(-3), names);
+  assert.deepEqual(config({ rawYaml, residentialNodes }).proxies.slice(-3).map(n => n.name), names);
+});
+
+test('inline provider members cannot shadow a synthetic exit after refresh', () => {
+  const rawYaml = chainRaw + 'proxy-providers: {feed: {type: inline, payload: [{name: 链式落地 2, type: http, server: localhost, port: 80}]}}\n';
+  const { appliedSummary } = core('profileConfig').renderRuntimeConfig({ ...opts, rawYaml, chainConfig: { ...chainOptions, scope: 'select' } });
+  assert.equal(appliedSummary.chain.chainName, '链式落地 3');
 });

@@ -10,6 +10,9 @@ import java.util.*;
 import javax.net.ssl.HttpsURLConnection;
 
 final class Store {
+  private static final String RESIDENTIAL_NODES = "residentialNodes";
+  private static final int MAX_RESIDENTIAL_NODES = 64;
+
   final Context context;
   final SharedPreferences prefs;
   final File profiles;
@@ -170,6 +173,133 @@ final class Store {
     return prefs.getString("dns", ProfileConfig.DEFAULT_DNS);
   }
 
+  List<ResidentialProxy.Node> residentialNodes() {
+    return residentialNodes(prefs);
+  }
+
+  private static List<ResidentialProxy.Node> residentialNodes(SharedPreferences prefs) {
+    try {
+      List<ResidentialProxy.Node> nodes = ResidentialProxy.deserializeList(prefs.getString(RESIDENTIAL_NODES, ""));
+      return nodes.subList(0, Math.min(nodes.size(), MAX_RESIDENTIAL_NODES));
+    } catch (IllegalArgumentException | ClassCastException invalid) {
+      return Collections.emptyList();
+    }
+  }
+
+  void setResidentialNodes(List<ResidentialProxy.Node> nodes) {
+    List<ResidentialProxy.Node> kept = new ArrayList<>();
+    if (nodes != null) {
+      for (ResidentialProxy.Node node : nodes) {
+        if (node != null) kept.add(node);
+        if (kept.size() == MAX_RESIDENTIAL_NODES) break;
+      }
+    }
+    synchronized (prefs) {
+      prefs.edit().putString(RESIDENTIAL_NODES, ResidentialProxy.serializeList(kept)).apply();
+    }
+  }
+
+  List<ResidentialProxy.Node> addResidentialNodes(List<ResidentialProxy.Node> incoming) {
+    if (incoming == null || incoming.isEmpty()) return Collections.emptyList();
+    synchronized (prefs) {
+      List<ResidentialProxy.Node> nodes = new ArrayList<>(residentialNodes()), added = new ArrayList<>();
+      Set<String> names = new HashSet<>(), ids = new HashSet<>();
+      for (ResidentialProxy.Node node : nodes) {
+        names.add(node.name.trim());
+        ids.add(node.id);
+      }
+      for (ResidentialProxy.Node node : incoming) {
+        if (nodes.size() == MAX_RESIDENTIAL_NODES) break;
+        if (node == null) continue;
+        String base = node.name.trim(), name = base;
+        for (int suffix = 2; !names.add(name); suffix++) name = base + " " + suffix;
+        String id = node.id;
+        while (!ids.add(id)) id = UUID.randomUUID().toString();
+        ResidentialProxy.Node saved = name.equals(node.name) && id.equals(node.id) ? node
+            : new ResidentialProxy.Node(id, name, node.protocol, node.server, node.port, node.username,
+                node.password, node.udp, node.tls, node.skipCertVerify, node.ispTag, node.note);
+        nodes.add(saved);
+        added.add(saved);
+      }
+      if (!added.isEmpty()) setResidentialNodes(nodes);
+      return added;
+    }
+  }
+
+  void deleteResidentialNode(String id) {
+    java.util.function.Consumer<String> activeDeletion;
+    synchronized (prefs) {
+      deleteResidentialNode(prefs, id, this::raw, new File(context.getFilesDir(), "clash"),
+          RouteService.currentRuntimeConfig);
+      activeDeletion = RouteService.onResidentialDeleted;
+    }
+    if (activeDeletion != null) activeDeletion.accept(id);
+  }
+
+  interface ProfileSource { String read(String id) throws IOException; }
+
+  static void deleteResidentialNode(SharedPreferences prefs, String id, ProfileSource source,
+      File clashDir, File activeConfig) {
+    List<ResidentialProxy.Node> previous = residentialNodes(prefs);
+    List<ResidentialProxy.Node> remaining = new ArrayList<>(previous);
+    if (!remaining.removeIf(node -> node.id.equals(id))) return;
+    SharedPreferences.Editor edit = prefs.edit()
+        .putString(RESIDENTIAL_NODES, ResidentialProxy.serializeList(remaining));
+    Map<String, ?> settings = prefs.getAll();
+    for (Map.Entry<String, ?> setting : settings.entrySet()) {
+      String key = setting.getKey();
+      if (!key.startsWith("chain.") || !key.endsWith(".exit") || !(setting.getValue() instanceof String))
+        continue;
+      String exit = (String) setting.getValue();
+      if (exit.isEmpty()) continue;
+      String prefix = key.substring(0, key.length() - "exit".length());
+      String profileId = prefix.substring("chain.".length(), prefix.length() - 1);
+      String identity = exit;
+      if (previous.stream().noneMatch(node -> node.id.equals(exit))) {
+        try {
+          identity = residentialExitId(source.read(profileId), previous, exit);
+        } catch (IOException | RuntimeException unreadable) {
+          for (ResidentialProxy.Node node : previous)
+            if (exit.equals(node.name)) { identity = node.id; break; }
+        }
+      }
+      if (id.equals(identity)) {
+        if (chainFlag(settings, prefix + "enabled", false) && chainFlag(settings, prefix + "strictNoFallback", false))
+          edit.putString(key, ProfileConfig.MISSING_RESIDENTIAL + id);
+        else edit.putBoolean(prefix + "enabled", false);
+      } else if (!identity.equals(exit)) {
+        // Surviving exits keep their identity even if deduplicated names shift.
+        edit.putString(key, identity);
+      }
+    }
+    edit.apply();
+    File[] profiles = clashDir.listFiles(File::isDirectory);
+    if (profiles == null) return;
+    for (File profile : profiles) {
+      File config = new File(profile, "config.yaml");
+      if (!config.equals(activeConfig)) deleteRuntimeConfig(config);
+    }
+  }
+
+  static void deleteRuntimeConfig(File config) {
+    config.delete();
+    new File(config.getPath() + ".new").delete();
+    new File(config.getPath() + ".bak").delete();
+  }
+
+  private static String residentialExitId(String raw, List<ResidentialProxy.Node> nodes, String exit) {
+    String id = ProfileConfig.residentialExitId(ProfileConfig.residentialIdToName(raw, nodes), exit);
+    return id.isEmpty() ? exit : id;
+  }
+
+  boolean residentialGuard() {
+    return prefs.getBoolean("residentialGuard", true);
+  }
+
+  void setResidentialGuard(boolean on) {
+    prefs.edit().putBoolean("residentialGuard", on).apply();
+  }
+
   ProfileConfig.ChainConfig chainConfig(String id) {
     return readChainConfig(prefs.getAll(), id);
   }
@@ -185,7 +315,8 @@ final class Store {
         chainFlag(settings, prefix + "optimizeMux", defaults.optimizeMux),
         chainFlag(settings, prefix + "failover", defaults.failover),
         chainText(settings, prefix + "aiPresets", defaults.aiPresets),
-        chainText(settings, prefix + "customDomains", defaults.customDomains));
+        chainText(settings, prefix + "customDomains", defaults.customDomains),
+        chainFlag(settings, prefix + "strictNoFallback", defaults.strictNoFallback));
   }
 
   private static boolean chainFlag(Map<String, ?> settings, String key, boolean fallback) {
@@ -203,16 +334,27 @@ final class Store {
     if (!Arrays.asList("gemini", "all", "select").contains(chain.scope))
       throw new IllegalArgumentException("无效的链式代理范围。");
     String prefix = "chain." + id + ".";
-    prefs.edit()
-        .putBoolean(prefix + "enabled", chain.enabled)
-        .putString(prefix + "entry", chain.entry)
-        .putString(prefix + "exit", chain.exit)
-        .putString(prefix + "scope", chain.scope)
-        .putBoolean(prefix + "optimizeMux", chain.optimizeMux)
-        .putBoolean(prefix + "failover", chain.failover)
-        .putString(prefix + "aiPresets", chain.aiPresets)
-        .putString(prefix + "customDomains", chain.customDomains)
-        .apply();
+    synchronized (prefs) {
+      String exit = chain.exit;
+      List<ResidentialProxy.Node> nodes = residentialNodes();
+      if (!exit.isEmpty() && !nodes.isEmpty()) {
+        try { exit = residentialExitId(raw(id), nodes, exit); }
+        catch (IOException | RuntimeException unreadable) {
+          // The stored identity remains usable when the subscription is repaired.
+        }
+      }
+      prefs.edit()
+          .putBoolean(prefix + "enabled", chain.enabled)
+          .putString(prefix + "entry", chain.entry)
+          .putString(prefix + "exit", exit)
+          .putString(prefix + "scope", chain.scope)
+          .putBoolean(prefix + "optimizeMux", chain.optimizeMux)
+          .putBoolean(prefix + "failover", chain.failover)
+          .putString(prefix + "aiPresets", chain.aiPresets)
+          .putString(prefix + "customDomains", chain.customDomains)
+          .putBoolean(prefix + "strictNoFallback", chain.strictNoFallback)
+          .apply();
+    }
   }
 
   Map<String, String> policies(String id) {
@@ -266,11 +408,43 @@ final class Store {
     if (title.trim().isEmpty()) title = nextName(id);
     File f = dir(id);
     f.mkdirs();
-    write(new File(f, "import.yaml"), text);
-    SharedPreferences.Editor edit = prefs.edit();
-    if (existing == null) edit.putString("active", id);
-    edit.putString("name." + id, title).putString("url." + id, url).apply();
+    synchronized (prefs) {
+      if (existing != null) {
+        SharedPreferences.Editor identities = prefs.edit();
+        preserveResidentialSelections(id, identities);
+        identities.apply();
+      }
+      write(new File(f, "import.yaml"), text);
+      SharedPreferences.Editor edit = prefs.edit();
+      if (existing == null) edit.putString("active", id);
+      edit.putString("name." + id, title).putString("url." + id, url).apply();
+    }
     return id;
+  }
+
+  private void preserveResidentialSelections(String id, SharedPreferences.Editor edit) {
+    ProfileConfig.ChainConfig chain = chainConfig(id);
+    if (chain.exit.isEmpty() || chain.exit.startsWith(ProfileConfig.MISSING_RESIDENTIAL)) return;
+    List<ResidentialProxy.Node> residential = residentialNodes();
+    try {
+      String previous = raw(id);
+      if (!residential.isEmpty()) {
+        String identity = residentialExitId(previous, residential, chain.exit);
+        if (!identity.equals(chain.exit)) edit.putString("chain." + id + ".exit", identity);
+      }
+      if (!chain.enabled || !"select".equals(chain.scope)) return;
+      Map<String, String> selections = selections(id);
+      if (selections.values().stream().noneMatch(value -> value.startsWith("链式落地") || value.startsWith("链式容灾")))
+        return;
+      String oldTarget = prefs.getString("chainSelectionTarget." + id, "");
+      if (oldTarget.isEmpty()) oldTarget = ProfileConfig.selectChainTarget(
+          previous, residential, chain, prefs.getString("primary." + id, ""));
+      for (Map.Entry<String, String> selection : selections.entrySet())
+        if (oldTarget.equals(selection.getValue()))
+          edit.putString("node." + id + "." + selection.getKey(), RouteService.CHAIN_SELECTION);
+    } catch (IOException | RuntimeException unreadable) {
+      // A valid replacement can still repair an unreadable subscription.
+    }
   }
 
   void deleteProfile(String id) throws IOException {
@@ -282,7 +456,7 @@ final class Store {
     directory.delete();
     SharedPreferences.Editor edit = prefs.edit();
     for (String key : Arrays.asList("name.", "url.", "mode.", "gemini.", "dnsTarget.", "quota.",
-        "quotaTime.", "primary.", "test.node.")) edit.remove(key + id);
+        "quotaTime.", "primary.", "test.node.", "chainSelectionTarget.")) edit.remove(key + id);
     for (String key : prefs.getAll().keySet())
       if (key.startsWith("policy." + id + ".") || key.startsWith("node." + id + ".")
           || key.startsWith("chain." + id + ".")) edit.remove(key);

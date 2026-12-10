@@ -30,6 +30,7 @@
     state: {
       activeId: null,
       profiles: [],
+      residentialNodes: [],
       settings: {
         mode: 'rule',
         takeoverMode: 'system-proxy',
@@ -39,7 +40,9 @@
         tcpConcurrent: true,
         unifiedDelay: true,
         ipv6: false,
+        antigravityPreset: true,
         blockQuic: true,
+        residentialGuard: true,
         strictRoute: true,
         dnsHijack: true,
         privacyDns: false,
@@ -90,6 +93,11 @@
     pendingDeleteProfileId: null,
     pendingRenameProfileId: null,
     googleCheck: null,
+    checkingResExit: false,
+    resExitSeq: 0,
+    resExitResult: null,
+    resExitRevealIp: false,
+    editingResId: null,
   };
 
   let speedChart = null;
@@ -159,6 +167,7 @@
       scope: saved?.scope || 'gemini',
       optimizeMux: saved?.optimizeMux !== false,
       failover: saved?.failover !== false,
+      strictNoFallback: Boolean(saved?.strictNoFallback),
       aiPresets: rawPresets,
       customDomains: rawDomains,
     };
@@ -240,6 +249,8 @@
     'modalTextViewer',
     'modalRename',
     'modalConfirmDelete',
+    'modalImportResidential',
+    'modalEditResidential',
   ];
 
   function openModal(modalId) {
@@ -260,6 +271,16 @@
     }
   }
 
+  function clearSensitiveModalInputs() {
+    ['resImportTextarea', 'resEditServer', 'resEditPort', 'resEditUser', 'resEditPass', 'resEditNote'].forEach((id) => {
+      const el = $(id);
+      if (el) el.value = '';
+    });
+    const clearPass = $('resEditClearPass');
+    if (clearPass) clearPass.checked = false;
+    store.editingResId = null;
+  }
+
   function closeAllModals() {
     const backdrop = $('modalBackdrop');
     if (backdrop) backdrop.hidden = true;
@@ -267,6 +288,7 @@
       const el = $(id);
       if (el) el.hidden = true;
     });
+    clearSensitiveModalInputs();
     if (store.lastFocusEl && document.contains(store.lastFocusEl)) {
       store.lastFocusEl.focus();
     }
@@ -735,7 +757,26 @@
     $('optChainEnabled').checked = cfg.enabled;
     $('optChainEnabled').disabled = !active;
     $('optChainOptimizeMux').checked = cfg.optimizeMux;
-    if ($('optChainFailover')) $('optChainFailover').checked = cfg.failover;
+    if ($('optChainStrictNoFallback')) {
+      $('optChainStrictNoFallback').checked = cfg.strictNoFallback;
+      $('optChainStrictNoFallback').disabled = !active;
+    }
+    if ($('optChainFailover')) {
+      $('optChainFailover').checked = cfg.strictNoFallback ? false : cfg.failover;
+      $('optChainFailover').disabled = !active || cfg.strictNoFallback;
+    }
+    if ($('chainFailoverRow')) {
+      $('chainFailoverRow').classList.toggle('dimmed', cfg.strictNoFallback);
+    }
+    if ($('chainFailoverTag')) {
+      $('chainFailoverTag').className = `inline-tag ${cfg.strictNoFallback ? 'tone-isp' : 'tone-good'}`;
+      $('chainFailoverTag').textContent = cfg.strictNoFallback ? '严格模式接管' : '更稳';
+    }
+    if ($('chainFailoverDesc')) {
+      $('chainFailoverDesc').textContent = cfg.strictNoFallback
+        ? '防串 IP 严格模式已启用：住宅/落地断线将直接阻断，绝不回退机场机房 IP'
+        : '纯净落地偶发波动或掉线时自动切回备用线路，恢复后再自动切回链式落地';
+    }
 
     const aiBox = $('chainAiPresetsBox');
     if (aiBox) {
@@ -787,7 +828,9 @@
       ? `${entryInfo.isGroup ? '策略组' : entryInfo.type || '代理'} · 第 1 站高速中转`
       : '建议选香港 / 新加坡 / 日本等低延迟线路';
     $('chainExitMeta').textContent = exitInfo
-      ? `${exitInfo.type || '代理'} · 第 2 站纯净落地`
+      ? exitInfo.isResidential
+        ? `🏠 ${exitInfo.ispTag || 'ISP住宅'} · ${(exitInfo.type || 'socks5').toUpperCase()} · ${exitInfo.maskedEndpoint || '独立住宅落地'}`
+        : `${exitInfo.type || '代理'} · 第 2 站纯净落地`
       : '建议选美国 / 住宅 / 可稳定用 Gemini 的节点';
 
     const scopeMeta = {
@@ -921,6 +964,225 @@
         };
         rankList.appendChild(row);
       });
+    }
+
+    renderResidentialSection();
+  }
+
+  function renderResidentialSection() {
+    const grid = $('residentialNodesGrid');
+    const badge = $('residentialCountBadge');
+    const exitBar = $('residentialExitResult');
+    const checkBtn = $('checkResidentialExitBtn');
+    if (!grid) return;
+
+    const nodes = Array.isArray(store.state?.residentialNodes) ? store.state.residentialNodes : [];
+    const active = getActiveProfile();
+    const cfg = getChainConfig();
+    const exits = active?.chainCatalog?.exits || [];
+    const resolvedById = new Map();
+    exits.forEach((e) => {
+      if (e.isResidential && e.residentialId) resolvedById.set(e.residentialId, e.name);
+    });
+
+    if (badge) badge.textContent = `${nodes.length} 个住宅节点`;
+    if (checkBtn) {
+      checkBtn.disabled = store.checkingResExit || store.status.state !== 'running';
+      checkBtn.textContent = store.checkingResExit ? '体检中...' : '出口体检';
+    }
+
+    if (exitBar) {
+      const r = store.resExitResult;
+      if (!r) {
+        exitBar.hidden = true;
+      } else {
+        exitBar.hidden = false;
+        const pill = $('resExitStatusPill');
+        const ipEl = $('resExitIpText');
+        const toggleBtn = $('toggleResExitIpBtn');
+        const geoEl = $('resExitGeoText');
+        const metaEl = $('resExitMetaText');
+        if (r.ok) {
+          const viaChain = r.probeRoute === 'chain';
+          pill.className = `status-pill ${viaChain && r.strictNoFallback ? 'tone-good' : 'tone-neutral'}`;
+          pill.textContent = viaChain && r.isResidentialExit
+            ? r.strictNoFallback ? '住宅出口 · 防串保护' : '住宅链式出口'
+            : viaChain ? '链式出口' : '当前常规出口';
+          ipEl.textContent = store.resExitRevealIp ? r.ip : (r.maskedIp || r.ip);
+          toggleBtn.hidden = false;
+          toggleBtn.textContent = store.resExitRevealIp ? '隐藏 IP' : '显示完整 IP';
+          const geoParts = [r.country, r.region, r.city].filter(Boolean);
+          geoEl.textContent = geoParts.join(' · ') || '归属地未知';
+          const metaParts = [
+            r.isp || r.org ? `ISP/组织：${r.isp || r.org}` : '',
+            r.asn ? `ASN：${r.asn}` : '',
+            typeof r.latencyMs === 'number' ? `耗时 ${r.latencyMs} ms` : '',
+            viaChain
+              ? (r.strictNoFallback ? '已实测链式出口 · 严禁回退机房 IP' : '已实测链式出口 · 未开严格防串 IP')
+              : '未启用链式代理 · 仅代表常规出口',
+          ].filter(Boolean);
+          metaEl.textContent = metaParts.join('   ·   ');
+        } else {
+          pill.className = 'status-pill tone-bad';
+          pill.textContent = '体检失败';
+          ipEl.textContent = r.error || '未能获取出口信息';
+          toggleBtn.hidden = true;
+          geoEl.textContent = '';
+          metaEl.textContent = '请确认代理已启动且所选节点可正常访问外网。';
+        }
+      }
+    }
+
+    grid.innerHTML = '';
+    if (!nodes.length) {
+      grid.innerHTML = `<div class="residential-empty">
+        还没有添加独立住宅 IP。点击右上角<strong>「＋ 批量粘贴导入」</strong>，直接粘贴卖家提供的 <code>ip:port:user:pass</code> 或 <code>socks5://user:pass@ip:port#备注</code>，导入后独立于机场订阅保存，一键作为链式「第 2 站纯净落地」使用。
+      </div>`;
+      return;
+    }
+
+    nodes.forEach((node) => {
+      const resolvedName = resolvedById.get(node.id) || node.name;
+      const isCurrentExit = Boolean(active && cfg.exit === resolvedName);
+      const card = document.createElement('div');
+      card.className = `residential-node-card${isCurrentExit ? ' is-exit' : ''}`;
+      const protoLabel = String(node.protocol || 'socks5').toUpperCase();
+      const udpLabel = node.protocol === 'socks5' ? (node.udp ? 'UDP 开' : 'UDP 关') : '仅 TCP';
+      const authLabel = node.hasAuth ? '含认证' : '无认证';
+      card.innerHTML = `
+        <div class="res-card-head">
+          <div class="res-card-title">${escapeHtml(node.name)}</div>
+          ${isCurrentExit ? '<span class="status-pill tone-good">当前落地</span>' : ''}
+        </div>
+        <div class="res-card-badges">
+          <span class="inline-tag tone-isp">${escapeHtml(node.ispTag || '静态住宅')}</span>
+          <span class="node-type">${escapeHtml(protoLabel)} · ${escapeHtml(udpLabel)}</span>
+          <span class="node-type">${escapeHtml(authLabel)}</span>
+        </div>
+        <div class="res-card-endpoint">${escapeHtml(node.maskedEndpoint || `${node.server}:${node.port}`)}</div>
+        ${node.note ? `<div class="res-card-note" title="${escapeHtml(node.note)}">${escapeHtml(node.note)}</div>` : ''}
+        <div class="res-card-actions">
+          <button class="btn ${isCurrentExit ? 'btn-secondary' : 'btn-primary'} btn-sm" type="button" data-act="use-exit" ${!active ? 'disabled' : ''}>${isCurrentExit ? '已设为落地' : '设为链式落地'}</button>
+          <button class="btn btn-secondary btn-sm" type="button" data-act="edit">编辑</button>
+          <button class="btn btn-secondary btn-sm" type="button" data-act="delete" style="color:var(--bad-fg);">删除</button>
+        </div>
+      `;
+
+      card.querySelector('[data-act="use-exit"]').onclick = async () => {
+        if (!active) {
+          showToast('请先导入一条机场订阅作为第 1 站中转', 'warning');
+          return;
+        }
+        const ok = await saveChainPatch({ exit: resolvedName, strictNoFallback: true });
+        if (ok) {
+          store.chainTestResult = null;
+          showToast(`已将「${resolvedName}」设为链式落地，并自动开启防串 IP 严格模式`, 'good');
+        }
+      };
+      card.querySelector('[data-act="edit"]').onclick = () => openEditResidentialModal(node);
+      card.querySelector('[data-act="delete"]').onclick = async () => {
+        try {
+          const res = await api.deleteResidentialNode(node.id);
+          if (res?.state) store.state = res.state;
+          if (store.status.state === 'running') store.pendingReconnect = true;
+          renderAll();
+          showToast(`已删除住宅节点「${node.name}」`, 'neutral');
+        } catch (err) {
+          showToast(err.message || '删除住宅节点失败', 'bad');
+        }
+      };
+
+      grid.appendChild(card);
+    });
+  }
+
+  function syncResEditProtocolFlags() {
+    const proto = $('resEditProtocol')?.value || 'socks5';
+    const udpEl = $('resEditUdp');
+    const tlsEl = $('resEditTls');
+    const skipEl = $('resEditSkipVerify');
+    if (!udpEl || !tlsEl || !skipEl) return;
+    if (proto === 'https') {
+      udpEl.checked = false;
+      udpEl.disabled = true;
+      tlsEl.checked = true;
+      tlsEl.disabled = true;
+      skipEl.disabled = false;
+    } else if (proto === 'http') {
+      udpEl.checked = false;
+      udpEl.disabled = true;
+      tlsEl.checked = false;
+      tlsEl.disabled = true;
+      skipEl.checked = false;
+      skipEl.disabled = true;
+    } else {
+      udpEl.disabled = false;
+      tlsEl.disabled = false;
+      if (!tlsEl.checked) skipEl.checked = false;
+      skipEl.disabled = !tlsEl.checked;
+    }
+  }
+
+  function openEditResidentialModal(node = null) {
+    store.editingResId = node ? node.id : null;
+    $('modalEditResTitle').textContent = node ? '编辑住宅 IP 节点' : '手动添加住宅 IP 节点';
+    $('resEditName').value = node?.name || '';
+    $('resEditTag').value = node?.ispTag || '双ISP家宽';
+    $('resEditProtocol').value = node?.protocol || 'socks5';
+    $('resEditServer').value = '';
+    $('resEditServer').placeholder = node ? `当前 ${node.maskedEndpoint || '已脱敏'}（留空保持原主机）` : '203.0.113.10';
+    $('resEditPort').value = '';
+    $('resEditPort').placeholder = node ? '留空保持原端口' : '1080';
+    $('resEditUser').value = '';
+    $('resEditUser').placeholder = node?.hasAuth ? '已配置认证（留空保持原用户名）' : '无认证可留空';
+    $('resEditPass').value = '';
+    $('resEditPass').placeholder = node?.hasPassword ? '留空保持原密码不变' : '无认证可留空';
+    const clearPassWrap = $('resEditClearPassWrap');
+    const clearPassEl = $('resEditClearPass');
+    if (clearPassWrap && clearPassEl) {
+      clearPassEl.checked = false;
+      clearPassWrap.hidden = !(node && node.hasPassword);
+    }
+    $('resEditUdp').checked = Boolean(node?.udp);
+    $('resEditTls').checked = Boolean(node?.tls || node?.protocol === 'https');
+    $('resEditSkipVerify').checked = Boolean(node?.skipCertVerify);
+    $('resEditNote').value = node?.note || '';
+    $('resEditError').hidden = true;
+    syncResEditProtocolFlags();
+    openModal('modalEditResidential');
+    setTimeout(() => $(node ? 'resEditName' : 'resEditServer').focus(), 40);
+  }
+
+  function resetResidentialExitView() {
+    store.resExitSeq += 1;
+    store.checkingResExit = false;
+    store.resExitResult = null;
+    store.resExitRevealIp = false;
+  }
+
+  async function handleCheckResidentialExit() {
+    if (store.checkingResExit || store.status.state !== 'running') {
+      if (store.status.state !== 'running') showToast('请先启动代理后再执行出口体检', 'warning');
+      return;
+    }
+    const seq = ++store.resExitSeq;
+    store.checkingResExit = true;
+    store.resExitRevealIp = false;
+    renderResidentialSection();
+    try {
+      const res = await api.checkResidentialExit();
+      if (seq !== store.resExitSeq) return;
+      store.resExitResult = res;
+      showToast(res?.ok ? `出口体检完成 (${res.country || '已定位'} · ${res.latencyMs} ms)` : res?.error || '出口体检失败', res?.ok ? 'good' : 'warning');
+    } catch (err) {
+      if (seq !== store.resExitSeq) return;
+      store.resExitResult = { ok: false, error: err.message || '出口体检失败' };
+      showToast(err.message || '出口体检失败', 'bad');
+    } finally {
+      if (seq === store.resExitSeq) {
+        store.checkingResExit = false;
+        renderResidentialSection();
+      }
     }
   }
 
@@ -1255,6 +1517,7 @@
     $('optIpv6').checked = Boolean(settings.ipv6);
     if ($('optAntigravityPreset')) $('optAntigravityPreset').checked = settings.antigravityPreset !== false;
     $('optBlockQuic').checked = settings.blockQuic !== false;
+    if ($('optResidentialGuard')) $('optResidentialGuard').checked = settings.residentialGuard !== false;
 
     const forceDnsHijack = isTun && (Boolean(settings.privacyDns) || !settings.customDns);
     $('optDnsHijack').checked = forceDnsHijack || settings.dnsHijack !== false;
@@ -1331,6 +1594,7 @@
         'ipv6',
         'antigravityPreset',
         'blockQuic',
+        'residentialGuard',
         'dnsHijack',
         'privacyDns',
         'privacyProvider',
@@ -1467,6 +1731,7 @@
       }
       const targetGroup = store.groups.find((g) => g.name === group);
       if (targetGroup) targetGroup.now = node;
+      resetResidentialExitView();
       renderAll();
       showToast(`已切换「${group}」→ ${node}`, 'good');
     } catch (err) {
@@ -1628,6 +1893,7 @@
     try {
       const nextState = await api.setChainConfig(next);
       if (nextState) store.state = nextState;
+      resetResidentialExitView();
       if (store.status.state === 'running') store.pendingReconnect = true;
       renderAll();
       if (autoReconnect && store.status.state === 'running') {
@@ -1761,26 +2027,41 @@
     const rawOpts = collectTargetOptions(mode);
     const active = getActiveProfile();
     const roleMap = new Map();
+    const resExitSet = new Set();
+    const exitTagMap = new Map();
     if (mode === 'chain-entry') {
       (active?.chainCatalog?.entries || []).forEach((e) => roleMap.set(e.name, e.recommendedRole || ''));
     } else if (mode === 'chain-exit') {
-      (active?.chainCatalog?.exits || []).forEach((e) => roleMap.set(e.name, e.recommendedRole || ''));
+      (active?.chainCatalog?.exits || []).forEach((e) => {
+        roleMap.set(e.name, e.recommendedRole || '');
+        if (e.isResidential) {
+          resExitSet.add(e.name);
+          exitTagMap.set(e.name, e.ispTag || 'ISP住宅');
+        }
+      });
     }
     const taggedOpts = rawOpts.map((t) => {
       let recLabel = '';
       let recTone = '';
+      let priority = 0;
       const role = roleMap.get(t);
-      if (mode === 'chain-entry' && (role === 'entry' || (!role && !roleMap.has(t) && ENTRY_REC_RE.test(t)))) {
+      if (mode === 'chain-exit' && resExitSet.has(t)) {
+        recLabel = `🏠 ${exitTagMap.get(t)}`;
+        recTone = 'tone-isp';
+        priority = 2;
+      } else if (mode === 'chain-entry' && (role === 'entry' || (!role && !roleMap.has(t) && ENTRY_REC_RE.test(t)))) {
         recLabel = '推荐中转';
         recTone = 'tone-good';
+        priority = 1;
       } else if (mode === 'chain-exit' && (role === 'exit' || (!role && !roleMap.has(t) && EXIT_REC_RE.test(t)))) {
         recLabel = '推荐落地';
         recTone = 'tone-neutral';
+        priority = 1;
       }
-      return { value: t, label: t, recLabel, recTone };
+      return { value: t, label: t, recLabel, recTone, priority, isResidential: resExitSet.has(t) };
     });
     if (mode === 'chain-entry' || mode === 'chain-exit') {
-      taggedOpts.sort((a, b) => (b.recLabel ? 1 : 0) - (a.recLabel ? 1 : 0));
+      taggedOpts.sort((a, b) => b.priority - a.priority);
     }
 
     const options = [...baseOpts, ...taggedOpts].filter(
@@ -1800,12 +2081,21 @@
       btn.onclick = async () => {
         try {
           if (mode === 'chain-entry' || mode === 'chain-exit') {
-            const patch = mode === 'chain-entry' ? { entry: opt.value } : { exit: opt.value };
+            const patch = mode === 'chain-entry'
+              ? { entry: opt.value }
+              : opt.isResidential
+              ? { exit: opt.value, strictNoFallback: true }
+              : { exit: opt.value };
             const ok = await saveChainPatch(patch);
             if (ok) {
               store.chainTestResult = null;
               closeAllModals();
-              showToast(`已设置${mode === 'chain-entry' ? '前置中转' : '纯净落地'}：${opt.label}`, 'good');
+              showToast(
+                opt.isResidential
+                  ? `已选用 ISP 住宅落地「${opt.label}」，并自动开启防串 IP 严格模式`
+                  : `已设置${mode === 'chain-entry' ? '前置中转' : '纯净落地'}：${opt.label}`,
+                'good'
+              );
             }
             return;
           }
@@ -1958,8 +2248,155 @@
       await saveChainPatch({ enabled: wantOn });
     };
     $('optChainOptimizeMux').onchange = (e) => saveChainPatch({ optimizeMux: e.target.checked });
+    if ($('optChainStrictNoFallback')) {
+      $('optChainStrictNoFallback').onchange = (e) => saveChainPatch({ strictNoFallback: e.target.checked });
+    }
     if ($('optChainFailover')) {
       $('optChainFailover').onchange = (e) => saveChainPatch({ failover: e.target.checked });
+    }
+    if ($('checkResidentialExitBtn')) {
+      $('checkResidentialExitBtn').onclick = handleCheckResidentialExit;
+    }
+    if ($('toggleResExitIpBtn')) {
+      $('toggleResExitIpBtn').onclick = () => {
+        store.resExitRevealIp = !store.resExitRevealIp;
+        renderResidentialSection();
+      };
+    }
+    if ($('openImportResidentialBtn')) {
+      $('openImportResidentialBtn').onclick = () => {
+        $('resImportTextarea').value = '';
+        $('resImportError').hidden = true;
+        openModal('modalImportResidential');
+        setTimeout(() => $('resImportTextarea').focus(), 40);
+      };
+    }
+    if ($('openNewResidentialBtn')) {
+      $('openNewResidentialBtn').onclick = () => openEditResidentialModal(null);
+    }
+    if ($('resEditProtocol')) {
+      $('resEditProtocol').onchange = syncResEditProtocolFlags;
+    }
+    if ($('resEditTls')) {
+      $('resEditTls').onchange = syncResEditProtocolFlags;
+    }
+    if ($('confirmImportResBtn')) {
+      $('confirmImportResBtn').onclick = async () => {
+        const text = $('resImportTextarea').value.trim();
+        const errEl = $('resImportError');
+        if (!text) {
+          errEl.textContent = '请粘贴至少一条住宅 IP（如 ip:port:user:pass 或 socks5://...）';
+          errEl.hidden = false;
+          return;
+        }
+        errEl.hidden = true;
+        const btn = $('confirmImportResBtn');
+        btn.disabled = true;
+        btn.textContent = '解析导入中...';
+        try {
+          const res = await api.importResidentialNodes({
+            text,
+            defaultProtocol: $('resImportProtocol').value,
+            defaultTag: $('resImportTag').value,
+          });
+          if (res?.state) store.state = res.state;
+          const addedCount = Array.isArray(res?.added) ? res.added.length : 0;
+          const errCount = Array.isArray(res?.errors) ? res.errors.length : 0;
+          if (addedCount > 0 && store.status.state === 'running') store.pendingReconnect = true;
+          if (errCount > 0 && addedCount === 0) {
+            errEl.textContent = res.errors.slice(0, 3).map((e) => `第 ${e.line} 行：${e.message}`).join('；');
+            errEl.hidden = false;
+            return;
+          }
+          closeAllModals();
+          renderAll();
+          showToast(
+            errCount > 0
+              ? `成功导入 ${addedCount} 条住宅 IP（跳过 ${errCount} 条无效行）`
+              : `成功导入 ${addedCount} 条住宅 IP`,
+            addedCount > 0 ? 'good' : 'warning'
+          );
+        } catch (err) {
+          errEl.textContent = err.message || '批量导入失败';
+          errEl.hidden = false;
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '解析并导入';
+        }
+      };
+    }
+    if ($('confirmSaveResBtn')) {
+      $('confirmSaveResBtn').onclick = async () => {
+        const btn = $('confirmSaveResBtn');
+        if (btn.disabled) return;
+        const errEl = $('resEditError');
+        const editingId = store.editingResId;
+        const server = $('resEditServer').value.trim();
+        const portRaw = $('resEditPort').value.trim();
+        const port = portRaw ? Number(portRaw) : NaN;
+        if (!editingId && (!server || !Number.isInteger(port) || port < 1 || port > 65535)) {
+          errEl.textContent = '请填写有效的服务器地址和端口（1–65535）';
+          errEl.hidden = false;
+          return;
+        }
+        if (editingId && portRaw && (!Number.isInteger(port) || port < 1 || port > 65535)) {
+          errEl.textContent = '端口须为 1–65535 的整数';
+          errEl.hidden = false;
+          return;
+        }
+        errEl.hidden = true;
+        const userInput = $('resEditUser').value.trim();
+        const passInput = $('resEditPass').value;
+        const clearPassword = Boolean($('resEditClearPass')?.checked);
+        const payload = {
+          name: $('resEditName').value.trim(),
+          ispTag: $('resEditTag').value,
+          protocol: $('resEditProtocol').value,
+          udp: $('resEditUdp').checked,
+          tls: $('resEditTls').checked,
+          skipCertVerify: $('resEditSkipVerify').checked,
+          note: $('resEditNote').value.trim(),
+        };
+        if (editingId) {
+          payload.id = editingId;
+          if (server) payload.server = server;
+          else payload.keepServer = true;
+          if (portRaw) payload.port = port;
+          else payload.keepPort = true;
+          if (userInput) payload.username = userInput;
+          else payload.keepUsername = true;
+          if (clearPassword) {
+            payload.password = '';
+            payload.clearPassword = true;
+          } else if (passInput) {
+            payload.password = passInput;
+          } else {
+            payload.keepPassword = true;
+          }
+        } else {
+          payload.server = server;
+          payload.port = port;
+          payload.username = userInput;
+          payload.password = passInput;
+        }
+        btn.disabled = true;
+        btn.textContent = '保存中...';
+        try {
+          const res = await api.saveResidentialNode(payload);
+          if (res?.state) store.state = res.state;
+          if (store.status.state === 'running') store.pendingReconnect = true;
+          resetResidentialExitView();
+          closeAllModals();
+          renderAll();
+          showToast(editingId ? '住宅 IP 已更新' : '住宅 IP 已添加', 'good');
+        } catch (err) {
+          errEl.textContent = err.message || '保存住宅节点失败';
+          errEl.hidden = false;
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '保存住宅节点';
+        }
+      };
     }
     document.querySelectorAll('#chainAiChips .ai-chip').forEach((chip) => {
       chip.onclick = () => {
@@ -2142,6 +2579,9 @@
     $('optIpv6').onchange = (e) => patchSettings({ ipv6: e.target.checked });
     if ($('optAntigravityPreset')) $('optAntigravityPreset').onchange = (e) => patchSettings({ antigravityPreset: e.target.checked });
     $('optBlockQuic').onchange = (e) => patchSettings({ blockQuic: e.target.checked });
+    if ($('optResidentialGuard')) {
+      $('optResidentialGuard').onchange = (e) => patchSettings({ residentialGuard: e.target.checked });
+    }
     $('optDnsHijack').onchange = (e) => patchSettings({ dnsHijack: e.target.checked });
     $('optPrivacyDns').onchange = (e) => patchSettings({ privacyDns: e.target.checked });
     $('optCustomDns').onchange = (e) => patchSettings({ customDns: e.target.checked });
@@ -2260,12 +2700,14 @@
           store.pendingReconnect = false;
           store.googleCheckSeq += 1;
           store.googleCheck = null;
+          resetResidentialExitView();
           loadGroups({ silent: true });
-        } else if (store.status.state === 'stopped') {
+        } else if (store.status.state === 'stopped' || store.status.state === 'error') {
           store.groups = [];
           store.sessionBytes = 0;
           store.googleCheckSeq += 1;
           store.googleCheck = null;
+          resetResidentialExitView();
           if (speedChart) speedChart.reset();
         }
         renderAll();

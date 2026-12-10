@@ -917,22 +917,42 @@ public final class MainActivity extends Activity {
     String target = store.prefs.getString("gemini." + store.current(), "");
     ProfileConfig.ChainConfig chain =
         id.isEmpty() ? ProfileConfig.ChainConfig.DEFAULT : store.chainConfig(id);
+    List<ResidentialProxy.Node> resNodes = store.residentialNodes();
+    String chainExitDisplay = "";
+    boolean chainExitMissing = chain.exit != null && chain.exit.startsWith(ProfileConfig.MISSING_RESIDENTIAL);
+    if (!id.isEmpty() && !chain.exit.isEmpty() && !chainExitMissing) {
+      try {
+        chainExitDisplay = ProfileConfig.resolveExitDisplayName(store.raw(id), resNodes, chain.exit);
+      } catch (Exception ignored) {
+        chainExitDisplay = chain.exit;
+      }
+    }
     String chainScopeLabel =
         "all".equals(chain.scope)
             ? "全部海外流量"
             : "select".equals(chain.scope) ? "加入策略组" : "仅 AI / Gemini";
     link(
         google,
+        "ISP 静态住宅 IP",
+        resNodes.isEmpty()
+            ? "一键粘贴 ip:port:user:pass / socks5:// 导入家宽落地（独立保存）"
+            : "已保存 " + resNodes.size() + " 个独立住宅节点 · 更新订阅不丢失",
+        this::showResidentialSheet);
+    link(
+        google,
         "链式代理",
-        chain.enabled && !chain.entry.isEmpty() && !chain.exit.isEmpty()
-            ? "已启用 · " + chain.entry + " → " + chain.exit + "（" + chainScopeLabel + "）"
-            : "中转加速 + 纯净落地 · 低延迟零回环",
+        chain.enabled && chainExitMissing
+            ? "严格住宅落地已删除 · 连接将阻断防串 IP（请重选）"
+            : chain.enabled && !chain.entry.isEmpty() && !chainExitDisplay.isEmpty()
+                ? "已启用 · " + chain.entry + " → " + chainExitDisplay + "（" + chainScopeLabel
+                    + (chain.strictNoFallback ? " · 防串IP" : "") + "）"
+                : "中转加速 + 纯净落地 · 低延迟零回环",
         this::showChainSheet);
     link(
         google,
         "Gemini 分流",
-        chain.enabled && "gemini".equals(chain.scope) && !chain.entry.isEmpty() && !chain.exit.isEmpty()
-            ? "由链式代理接管 · " + chain.entry + " → " + chain.exit
+        chain.enabled && "gemini".equals(chain.scope) && !chain.entry.isEmpty() && !chainExitDisplay.isEmpty()
+            ? "由链式代理接管 · " + chain.entry + " → " + chainExitDisplay
             : target.isEmpty()
                 ? "跟随订阅规则"
                 : (mode.equals("global") || mode.equals("direct") ? "切回规则模式可启用  ·  " : "指定出口  ·  ")
@@ -969,11 +989,21 @@ public final class MainActivity extends Activity {
       return;
     }
     final String rawYaml;
+    final List<ResidentialProxy.Node> residentialNodes = store.residentialNodes();
     final List<String> entryCandidates = new ArrayList<>();
     final List<String> exitCandidates = new ArrayList<>();
+    final Set<String> residentialExitNames = new LinkedHashSet<>();
+    final Map<String, String> resIdToName = new LinkedHashMap<>();
+    final Map<String, String> resNameToId = new LinkedHashMap<>();
     try {
       rawYaml = store.raw(id);
       Map<String, Object> parsed = ProfileConfig.profile(rawYaml);
+      resIdToName.putAll(ProfileConfig.residentialIdToName(rawYaml, residentialNodes));
+      for (Map.Entry<String, String> e : resIdToName.entrySet()) {
+        residentialExitNames.add(e.getValue());
+        resNameToId.put(e.getValue(), e.getKey());
+      }
+      exitCandidates.addAll(ProfileConfig.chainExits(rawYaml, residentialNodes));
       Set<String> seenEntries = new LinkedHashSet<>();
       for (Object item : ProfileConfig.list(parsed.get("proxies"))) {
         Map<String, Object> p = ProfileConfig.dict(item);
@@ -981,9 +1011,7 @@ public final class MainActivity extends Activity {
         Object t = p.get("type");
         if (n instanceof String && !((String) n).isEmpty() && !((String) n).contains(",")
             && !Arrays.asList("direct", "reject", "pass", "dns").contains(t)) {
-          String name = (String) n;
-          exitCandidates.add(name);
-          seenEntries.add(name);
+          seenEntries.add((String) n);
         }
       }
       for (Object item : ProfileConfig.list(parsed.get("proxy-groups"))) {
@@ -1007,6 +1035,7 @@ public final class MainActivity extends Activity {
     final String[] scope = {init.scope};
     final boolean[] optMux = {init.optimizeMux};
     final boolean[] failover = {init.failover};
+    final boolean[] strictNoFallback = {init.strictNoFallback};
     final Set<String> presets = new LinkedHashSet<>(init.presets());
     if (presets.isEmpty()) presets.add("gemini");
 
@@ -1135,31 +1164,67 @@ public final class MainActivity extends Activity {
     muxRow.addView(muxSw);
     content.addView(muxRow);
 
+    LinearLayout strictRow = row();
+    pad(strictRow, 4, 6);
+    LinearLayout strictCopy = col();
+    strictCopy.addView(text("防串 IP 严格模式（住宅推荐）", 14, theme.inkPrimary, true));
+    strictCopy.addView(text("落地断线直接阻断，绝不偷偷回退机房 IP 防风控", 12, theme.inkMuted, false));
+    weight(strictRow, strictCopy);
+    Switch strictSw = new Switch(this);
+    strictSw.setChecked(strictNoFallback[0]);
+    strictRow.addView(strictSw);
+    content.addView(strictRow);
+
     LinearLayout failRow = row();
     pad(failRow, 4, 6);
     LinearLayout failCopy = col();
     failCopy.addView(text("自动容灾回退（不断网）", 14, theme.inkPrimary, true));
-    failCopy.addView(text("落地节点波动时自动切回备用线路，恢复后自动切回", 12, theme.inkMuted, false));
+    TextView failDesc = text("落地节点波动时自动切回备用线路，恢复后自动切回", 12, theme.inkMuted, false);
+    failCopy.addView(failDesc);
     weight(failRow, failCopy);
     Switch failSw = new Switch(this);
-    failSw.setChecked(failover[0]);
-    failSw.setOnCheckedChangeListener((b, v) -> failover[0] = v);
+    failSw.setChecked(!strictNoFallback[0] && failover[0]);
+    failSw.setEnabled(!strictNoFallback[0]);
+    failRow.setAlpha(strictNoFallback[0] ? 0.52f : 1f);
+    failSw.setOnCheckedChangeListener((b, v) -> {
+      if (!strictNoFallback[0]) failover[0] = v;
+    });
     failRow.addView(failSw);
     content.addView(failRow);
     gap(content, 8);
 
+    Runnable syncFailoverUi = () -> {
+      failRow.setAlpha(strictNoFallback[0] ? 0.52f : 1f);
+      failSw.setEnabled(!strictNoFallback[0]);
+      failSw.setChecked(!strictNoFallback[0] && failover[0]);
+      failDesc.setText(strictNoFallback[0]
+          ? "已启用防串 IP 严格模式：容灾回退自动暂停，绝不串回机房 IP"
+          : "落地节点波动时自动切回备用线路，恢复后自动切回");
+    };
+    strictSw.setOnCheckedChangeListener((b, v) -> {
+      strictNoFallback[0] = v;
+      syncFailoverUi.run();
+    });
+    syncFailoverUi.run();
+
     Runnable refreshSheet =
         () -> {
+          boolean missingExit = exit[0].startsWith(ProfileConfig.MISSING_RESIDENTIAL);
+          String resolvedExitLabel = missingExit ? "" : resIdToName.getOrDefault(exit[0], exit[0]);
           entryVal.setText(entry[0].isEmpty() ? "点击选快节点（推荐香港/新加坡/日本）" : entry[0]);
           entryVal.setTextColor(entry[0].isEmpty() ? theme.inkMuted : theme.accentPrimary);
-          exitVal.setText(exit[0].isEmpty() ? "点击选纯净落地（推荐家宽/美国/AI 节点）" : exit[0]);
-          exitVal.setTextColor(exit[0].isEmpty() ? theme.inkMuted : theme.accentViolet);
+          exitVal.setText(
+              missingExit
+                  ? "已删除的住宅节点（为防串 IP 已阻断，请重新选择）"
+                  : resolvedExitLabel.isEmpty() ? "点击选纯净落地（推荐家宽/美国/AI 节点）" : resolvedExitLabel);
+          exitVal.setTextColor(
+              missingExit ? theme.badInk : resolvedExitLabel.isEmpty() ? theme.inkMuted : theme.accentViolet);
           stepsHint.setText(
-              (exit[0].isEmpty() ? "① 选纯净落地" : "✓ 已选落地")
+              (resolvedExitLabel.isEmpty() ? "① 选纯净落地" : "✓ 已选落地")
                   + "  ›  "
                   + (entry[0].isEmpty() ? "② 选高速中转" : "✓ 已选中转")
                   + "  ›  "
-                  + (enabled[0] && !entry[0].isEmpty() && !exit[0].isEmpty() ? "✓ 保存即生效" : "③ 开启并保存"));
+                  + (enabled[0] && !entry[0].isEmpty() && !resolvedExitLabel.isEmpty() ? "✓ 保存即生效" : "③ 开启并保存"));
           for (int i = 0; i < 3; i++) {
             boolean on = scopeKeys[i].equals(scope[0]);
             scopeBtns[i].setTextColor(on ? (theme.dark ? 0xff09111f : WHITE) : theme.inkSecondary);
@@ -1211,8 +1276,9 @@ public final class MainActivity extends Activity {
         v -> {
           List<PickItem> items = new ArrayList<>();
           List<String> rawFiltered = new ArrayList<>();
+          String currentExitDisplay = resIdToName.getOrDefault(exit[0], exit[0]);
           for (String n : entryCandidates) {
-            if (n.equals(exit[0])) continue;
+            if (n.equals(currentExitDisplay)) continue;
             rawFiltered.add(n);
           }
           List<String> filtered = ChainAdvisor.sortForEntry(rawFiltered);
@@ -1245,24 +1311,41 @@ public final class MainActivity extends Activity {
             if (n.equals(entry[0])) continue;
             rawFiltered.add(n);
           }
-          List<String> filtered = ChainAdvisor.sortForExit(rawFiltered);
+          List<String> filtered = ChainAdvisor.sortForExit(rawFiltered, residentialExitNames);
+          String currentExitDisplay = resIdToName.getOrDefault(exit[0], exit[0]);
           int sel = -1;
           for (int i = 0; i < filtered.size(); i++) {
             String n = filtered.get(i);
-            if (n.equals(exit[0])) sel = i;
-            boolean rec = ChainAdvisor.ROLE_EXIT.equals(ChainAdvisor.recommendRole(n));
+            if (n.equals(currentExitDisplay)) sel = i;
+            boolean isRes = residentialExitNames.contains(n);
+            boolean rec = isRes || ChainAdvisor.ROLE_EXIT.equals(ChainAdvisor.recommendRole(n));
             items.add(
-                new PickItem(n, n, rec ? "纯净/AI 落地候选" : "", rec ? "推荐落地" : "", Tone.VIOLET, i, rec));
+                new PickItem(
+                    n,
+                    n,
+                    isRes ? "独立 ISP 静态住宅落地（更新订阅不丢失）" : (rec ? "纯净/AI 落地候选" : ""),
+                    isRes ? "ISP 住宅" : (rec ? "推荐落地" : ""),
+                    isRes ? Tone.BLUE : Tone.VIOLET,
+                    i,
+                    rec));
           }
           pickRich(
               "选择第 2 站 · 纯净落地",
-              "仅展示具体代理节点，推荐选美国/家宽/原生解锁节点",
+              "独立 ISP 住宅 IP 已自动置顶，其次为美国/家宽/原生解锁节点",
               items,
               sel,
               false,
               null,
               idx -> {
-                exit[0] = filtered.get(idx);
+                String pickedName = filtered.get(idx);
+                // Persist stable residential node ID so subscription updates with same name never hijack exit.
+                exit[0] = resNameToId.getOrDefault(pickedName, pickedName);
+                if (residentialExitNames.contains(pickedName) && !strictNoFallback[0]) {
+                  strictNoFallback[0] = true;
+                  strictSw.setChecked(true);
+                  syncFailoverUi.run();
+                  Toast.makeText(this, "已选用 ISP 住宅落地，自动开启防串 IP 严格模式", Toast.LENGTH_SHORT).show();
+                }
                 refreshSheet.run();
               });
         });
@@ -1302,10 +1385,11 @@ public final class MainActivity extends Activity {
               }
               ProfileConfig.ChainConfig next =
                   new ProfileConfig.ChainConfig(
-                      enabled[0], entry[0], exit[0], scope[0], optMux[0], failover[0], presetCsv, customDom);
+                      enabled[0], entry[0], exit[0], scope[0], optMux[0], failover[0],
+                      presetCsv, customDom, strictNoFallback[0]);
               try {
                 if (next.enabled) {
-                  ProfileConfig.render(
+                  ProfileConfig.renderProfile(
                       rawYaml,
                       store.ipv6(),
                       store.customDns(),
@@ -1321,7 +1405,12 @@ public final class MainActivity extends Activity {
                       "",
                       store.blockQuic(),
                       next,
-                      "");
+                      "",
+                      store.tcpConcurrent(),
+                      store.unifiedDelay(),
+                      store.liveConnections(),
+                      residentialNodes,
+                      store.residentialGuard());
                 }
                 store.setChainConfig(id, next);
                 dlg.dismiss();
@@ -1336,6 +1425,298 @@ public final class MainActivity extends Activity {
 
     dlg.show();
     styleAuroraSheetWindow(dlg, 0.84f);
+  }
+
+  void showResidentialSheet() {
+    LinearLayout sheet = col();
+    pad(sheet, 18, 12);
+
+    View handle = new View(this);
+    handle.setBackground(shape(theme.divider, 99));
+    LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(40), dp(4));
+    hp.gravity = Gravity.CENTER_HORIZONTAL;
+    sheet.addView(handle, hp);
+    gap(sheet, 10);
+
+    LinearLayout header = row();
+    LinearLayout hCopy = col();
+    hCopy.addView(text("ISP 静态住宅 IP（家宽落地库）", 18, theme.inkPrimary, true));
+    gap(hCopy, 2);
+    hCopy.addView(text("独立保存不随机场订阅覆盖，支持一键设为链式纯净落地", 12, theme.inkMuted, false));
+    weight(header, hCopy);
+    TextView closeBtn = text("✕", 16, theme.inkMuted, true);
+    closeBtn.setGravity(Gravity.CENTER);
+    closeBtn.setBackground(theme.pill(this, theme.fieldSurface, theme.fieldStroke, 99));
+    header.addView(closeBtn, dp(34), dp(34));
+    sheet.addView(header);
+    gap(sheet, 10);
+
+    LinearLayout actionsRow = row();
+    AlertDialog dlg = createAuroraSheet(sheet, 0.86f);
+    closeBtn.setOnClickListener(v -> dlg.dismiss());
+
+    ScrollView sc = new ScrollView(this);
+    LinearLayout listBox = col();
+    sc.addView(listBox);
+
+    final Runnable[] refreshList = new Runnable[1];
+    refreshList[0] =
+        () -> {
+          listBox.removeAllViews();
+          List<ResidentialProxy.Node> nodes = store.residentialNodes();
+          String activeId = store.current();
+          ProfileConfig.ChainConfig chain =
+              activeId.isEmpty() ? ProfileConfig.ChainConfig.DEFAULT : store.chainConfig(activeId);
+          Map<String, String> resolvedById = new LinkedHashMap<>();
+          if (!activeId.isEmpty()) {
+            try {
+              ProfileConfig.buildResidentialProxies(
+                  ProfileConfig.profile(store.raw(activeId)), nodes, resolvedById);
+            } catch (Exception ignored) {
+            }
+          }
+          if (nodes.isEmpty()) {
+            LinearLayout empty = col();
+            empty.setBackground(theme.pill(this, theme.fieldSurface, theme.fieldStroke, 16));
+            pad(empty, 16, 20);
+            empty.addView(text("还没有添加独立住宅 IP", 15, theme.inkPrimary, true));
+            gap(empty, 4);
+            empty.addView(
+                text(
+                    "点击上方「批量粘贴导入」，支持卖家常见的 ip:port:user:pass、user:pass@ip:port、socks5://、http://、https://（可附 #备注）。",
+                    12,
+                    theme.inkMuted,
+                    false));
+            listBox.addView(empty);
+            return;
+          }
+          for (int i = 0; i < nodes.size(); i++) {
+            ResidentialProxy.Node n = nodes.get(i);
+            String resolvedName = resolvedById.containsKey(n.id) ? resolvedById.get(n.id) : n.name;
+            boolean isExit = !activeId.isEmpty() && (n.id.equals(chain.exit) || resolvedName.equals(chain.exit));
+
+            LinearLayout card = col();
+            card.setBackground(
+                theme.pill(
+                    this,
+                    isExit ? theme.accentPrimarySoft : theme.fieldSurface,
+                    isExit ? theme.accentPrimary : theme.fieldStroke,
+                    15));
+            pad(card, 13, 11);
+
+            LinearLayout top = row();
+            TextView titleTv = text(n.name, 15, theme.inkPrimary, true);
+            weight(top, titleTv);
+            top.addView(
+                badge(
+                    n.ispTag.isEmpty() ? "静态住宅" : n.ispTag,
+                    theme.infoSurface,
+                    theme.infoBorder,
+                    theme.infoInk));
+            if (isExit) {
+              top.addView(new View(this), dp(5), 1);
+              top.addView(badge("当前落地", theme.goodSurface, theme.goodBorder, theme.goodInk));
+            }
+            card.addView(top);
+
+            gap(card, 4);
+            String protoInfo =
+                n.protocol.toUpperCase(Locale.ROOT)
+                    + ("socks5".equals(n.protocol) ? (n.udp ? " · UDP 开" : " · UDP 关") : " · 仅 TCP")
+                    + "  ·  "
+                    + ResidentialProxy.maskEndpoint(n.server, n.port);
+            TextView metaTv = text(protoInfo, 12, theme.inkSecondary, false);
+            metaTv.setTypeface(Typeface.MONOSPACE);
+            card.addView(metaTv);
+
+            if (!n.note.isEmpty()) {
+              gap(card, 3);
+              card.addView(text(n.note, 11, theme.inkMuted, false));
+            }
+
+            gap(card, 8);
+            LinearLayout btnRow = row();
+            Button useBtn =
+                button(
+                    isExit ? "去配置链式" : "设为链式落地",
+                    isExit ? theme.buttonSoftBg : theme.accentPrimary,
+                    isExit ? theme.accentPrimary : (theme.dark ? 0xff09111f : WHITE),
+                    () -> {
+                      if (activeId.isEmpty()) {
+                        Toast.makeText(this, "请先在配置页导入一条机场订阅作为第 1 站中转", Toast.LENGTH_SHORT).show();
+                        return;
+                      }
+                      ProfileConfig.ChainConfig updated =
+                          new ProfileConfig.ChainConfig(
+                              chain.enabled,
+                              chain.entry,
+                              n.id,
+                              chain.scope,
+                              chain.optimizeMux,
+                              chain.failover,
+                              chain.aiPresets,
+                              chain.customDomains,
+                              true);
+                      store.setChainConfig(activeId, updated);
+                      dlg.dismiss();
+                      render();
+                      Toast.makeText(this, "已设为链式落地并开启防串 IP 严格模式，请确认第 1 站中转", Toast.LENGTH_SHORT).show();
+                      showChainSheet();
+                    });
+            useBtn.setTextSize(12);
+            pad(useBtn, 10, 7);
+            weight(btnRow, useBtn);
+
+            btnRow.addView(new View(this), dp(8), 1);
+            Button delBtn =
+                button(
+                    "删除",
+                    theme.badSurface,
+                    theme.badInk,
+                    () -> {
+                      store.deleteResidentialNode(n.id);
+                      if (RouteService.active) changed();
+                      render();
+                      refreshList[0].run();
+                      Toast.makeText(this, "已删除住宅节点", Toast.LENGTH_SHORT).show();
+                    });
+            delBtn.setTextSize(12);
+            pad(delBtn, 12, 7);
+            btnRow.addView(delBtn);
+            card.addView(btnRow);
+
+            listBox.addView(card);
+            if (i < nodes.size() - 1) gap(listBox, 8);
+          }
+        };
+
+    Button importBtn =
+        button(
+            "＋ 批量粘贴导入",
+            theme.accentPrimary,
+            theme.dark ? 0xff09111f : WHITE,
+            () -> showImportResidentialDialog(() -> {
+              render();
+              refreshList[0].run();
+            }));
+    importBtn.setTextSize(13);
+    pad(importBtn, 12, 9);
+    weight(actionsRow, importBtn);
+    sheet.addView(actionsRow);
+    gap(sheet, 10);
+    sheet.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
+
+    refreshList[0].run();
+    dlg.show();
+    styleAuroraSheetWindow(dlg, 0.86f);
+  }
+
+  private void showImportResidentialDialog(Runnable onImported) {
+    LinearLayout box = col();
+    pad(box, 18, 12);
+
+    box.addView(text("默认协议（无前缀时生效）", 12, theme.inkSecondary, true));
+    gap(box, 6);
+    final String[] selectedProto = {"socks5"};
+    String[] protos = {"socks5", "http", "https"};
+    String[] protoLabels = {"SOCKS5", "HTTP", "HTTPS"};
+    TextView[] protoBtns = new TextView[3];
+    LinearLayout protoRow = row();
+    for (int i = 0; i < 3; i++) {
+      TextView pb = text(protoLabels[i], 12, theme.inkSecondary, true);
+      pb.setGravity(Gravity.CENTER);
+      pad(pb, 8, 8);
+      protoBtns[i] = pb;
+      weight(protoRow, pb);
+      if (i < 2) protoRow.addView(new View(this), dp(6), 1);
+    }
+    box.addView(protoRow);
+    gap(box, 10);
+
+    box.addView(text("默认 ISP 标签", 12, theme.inkSecondary, true));
+    gap(box, 6);
+    final String[] selectedTag = {"双ISP家宽"};
+    String[] tags = {"双ISP家宽", "静态住宅", "原生住宅"};
+    TextView[] tagBtns = new TextView[3];
+    LinearLayout tagRow = row();
+    for (int i = 0; i < 3; i++) {
+      TextView tb = text(tags[i], 12, theme.inkSecondary, true);
+      tb.setGravity(Gravity.CENTER);
+      pad(tb, 8, 8);
+      tagBtns[i] = tb;
+      weight(tagRow, tb);
+      if (i < 2) tagRow.addView(new View(this), dp(6), 1);
+    }
+    box.addView(tagRow);
+    gap(box, 10);
+
+    Runnable syncChoices = () -> {
+      for (int i = 0; i < 3; i++) {
+        boolean pOn = protos[i].equals(selectedProto[0]);
+        protoBtns[i].setTextColor(pOn ? (theme.dark ? 0xff09111f : WHITE) : theme.inkSecondary);
+        protoBtns[i].setBackground(theme.pill(this, pOn ? theme.accentPrimary : theme.fieldSurface, pOn ? theme.accentPrimary : theme.fieldStroke, 10));
+        boolean tOn = tags[i].equals(selectedTag[0]);
+        tagBtns[i].setTextColor(tOn ? (theme.dark ? 0xff09111f : WHITE) : theme.inkSecondary);
+        tagBtns[i].setBackground(theme.pill(this, tOn ? theme.accentViolet : theme.fieldSurface, tOn ? theme.accentViolet : theme.fieldStroke, 10));
+      }
+    };
+    for (int i = 0; i < 3; i++) {
+      final String p = protos[i], t = tags[i];
+      protoBtns[i].setOnClickListener(v -> { selectedProto[0] = p; syncChoices.run(); });
+      tagBtns[i].setOnClickListener(v -> { selectedTag[0] = t; syncChoices.run(); });
+    }
+    syncChoices.run();
+
+    EditText pasteInput = input("每行一条，支持：\nip:port:user:pass#美国家宽\nsocks5://user:pass@ip:port#静态住宅\nhttp://user:pass@ip:port", "", true);
+    pasteInput.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(32768)});
+    box.addView(pasteInput);
+
+    ScrollView scrollBox = new ScrollView(this);
+    scrollBox.addView(box);
+
+    AlertDialog dialog =
+        dialogBuilder()
+            .setTitle("批量粘贴导入住宅 IP")
+            .setView(scrollBox)
+            .setPositiveButton("解析并保存", null)
+            .setNegativeButton("取消", null)
+            .create();
+    dialog.setOnShowListener(
+        d ->
+            dialog
+                .getButton(-1)
+                .setOnClickListener(
+                    v -> {
+                      String text = pasteInput.getText().toString();
+                      if (text.trim().isEmpty()) {
+                        pasteInput.setError("请粘贴至少一条住宅 IP");
+                        return;
+                      }
+                      ResidentialProxy.BatchResult parsed;
+                      try {
+                        parsed = ResidentialProxy.parseBatch(text, selectedProto[0], selectedTag[0]);
+                      } catch (RuntimeException e) {
+                        pasteInput.setError("输入格式无效或超过最大长度限制");
+                        return;
+                      }
+                      if (parsed.nodes.isEmpty()) {
+                        String msg = parsed.errors.isEmpty() ? "未识别到有效住宅 IP" : parsed.errors.get(0);
+                        pasteInput.setError(msg);
+                        return;
+                      }
+                      List<ResidentialProxy.Node> added = store.addResidentialNodes(parsed.nodes);
+                      dialog.dismiss();
+                      if (!added.isEmpty() && RouteService.active) changed();
+                      if (onImported != null) onImported.run();
+                      Toast.makeText(
+                              this,
+                              parsed.errors.isEmpty()
+                                  ? "成功导入 " + added.size() + " 条住宅 IP"
+                                  : "导入 " + added.size() + " 条（跳过 " + parsed.errors.size() + " 条无效行）",
+                              Toast.LENGTH_SHORT)
+                          .show();
+                    }));
+    dialog.show();
   }
 
   void changeMode(String mode) {
@@ -2646,11 +3027,15 @@ public final class MainActivity extends Activity {
               hint("这个策略组由内核自动选择节点");
               return;
             }
+            if ("GLOBAL".equals(group) && RouteService.isGlobalSwitchBlocked(names[i])) {
+              hint("已启用严格防串 IP 全局链式代理，禁止改选其他节点；请先关闭严格模式");
+              return;
+            }
             if (switchToGlobal) {
               store
                   .prefs
                   .edit()
-                  .putString("node." + profileId + ".GLOBAL", names[i])
+                  .putString("node." + profileId + ".GLOBAL", RouteService.encodeChainSelection(names[i]))
                   .putString("mode." + profileId, "global")
                   .apply();
               service(true);
@@ -2663,7 +3048,7 @@ public final class MainActivity extends Activity {
               store
                   .prefs
                   .edit()
-                  .putString("node." + RouteService.liveId + "." + group, names[i])
+                  .putString("node." + RouteService.liveId + "." + group, RouteService.encodeChainSelection(names[i]))
                   .putString("primary." + RouteService.liveId, group)
                   .apply();
               hint("已切换至 " + names[i]);
@@ -3061,6 +3446,14 @@ public final class MainActivity extends Activity {
         store.blockQuic(),
         false,
         null);
+    toggle(
+        c,
+        "住宅 IP 防泄漏（阻断 WebRTC / STUN）",
+        "默认开启。启用链式代理或配置住宅落地时优先拦截 UDP 3478/5349/19302 探测端口，防止 WebRTC 暴露真实归属地。",
+        "residentialGuard",
+        store.residentialGuard(),
+        false,
+        null);
 
     title("DNS 与隐私防护");
     LinearLayout dns = card();
@@ -3258,7 +3651,7 @@ public final class MainActivity extends Activity {
     String abi = Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "arm64";
     appearance.addView(
         text(
-            "Lunelle Route 1.3.1  ·  Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")  ·  " + abi,
+            "Lunelle Route 1.3.5  ·  Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")  ·  " + abi,
             12,
             theme.inkMuted,
             false));

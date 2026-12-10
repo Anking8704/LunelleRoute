@@ -17,6 +17,8 @@ const { createTray } = require('../src/system/tray');
 const { setAutoLaunch, createResumeMonitor } = require('../src/system/desktopIntegration');
 const { inspectTunEnvironmentAsync } = require('../src/system/tunDiagnostics');
 const { recommendChainRole } = require('../src/core/aiPresets');
+const { parseResidentialBatch, redactResidentialNode, maskEndpoint } = require('../src/core/residentialProxy');
+const { httpsRequestViaProxy } = require('../src/core/store');
 
 const host = '127.0.0.1';
 const delayUrl = 'https://www.gstatic.com/generate_204';
@@ -158,10 +160,16 @@ function requireProfile(state = store.getState()) {
   return state.activeId;
 }
 
+function residentialEditorNode(node) {
+  return { ...redactResidentialNode(node),
+    hasPassword: Boolean(node.password), createdAt: node.createdAt };
+}
+
 function rendererState() {
   const state = store.getState();
   return {
     ...state,
+    residentialNodes: state.residentialNodes.map(residentialEditorNode),
     profiles: state.profiles.map((profile) => {
       let targets = [];
       let geminiTargets = [];
@@ -169,13 +177,14 @@ function rendererState() {
       let chainCatalog = { entries: [], exits: [] };
       try {
         const raw = store.readRawProfile(profile.id);
-        targets = core.extractTargets(raw);
-        geminiTargets = core.extractSelectableTargets(raw, 'gemini');
-        dnsTargets = core.extractSelectableTargets(raw, 'dns');
-        const catalog = core.extractChainCatalog(raw);
+        const options = { residentialNodes: state.residentialNodes };
+        targets = core.extractTargets(raw, options);
+        geminiTargets = core.extractSelectableTargets(raw, 'gemini', options);
+        dnsTargets = core.extractSelectableTargets(raw, 'dns', options);
+        const catalog = core.extractChainCatalog(raw, options);
         chainCatalog = {
-          entries: catalog.entries.map((item) => ({ ...item, recommendedRole: recommendChainRole(item.name) })),
-          exits: catalog.exits.map((item) => ({ ...item, recommendedRole: recommendChainRole(item.name) })),
+          entries: catalog.entries.map((item) => ({ ...item, recommendedRole: item.isResidential ? 'exit' : recommendChainRole(item.name) })),
+          exits: catalog.exits.map((item) => ({ ...item, recommendedRole: item.isResidential ? 'exit' : recommendChainRole(item.name) })),
         };
       } catch {
         // A damaged profile remains visible so it can be replaced or deleted.
@@ -188,14 +197,34 @@ function rendererState() {
 
 async function applySelections(client, selections, mode, chain) {
   const groups = await client.getGroups();
+  const strict = chain?.enabled && chain.strictNoFallback;
+  const resolve = value => value?.syntheticChain === true
+    ? (chain?.enabled && (chain.effectiveTarget || chain.chainName)) : value;
+  const verified = new Map();
   const globalChain = mode === 'global' && chain?.enabled && chain.scope === 'all' && (chain.effectiveTarget || chain.chainName);
   if (Object.keys(selections).length) {
     for (const group of groups) {
       if (globalChain && group.name === 'GLOBAL') continue;
-      const node = Object.hasOwn(selections, group.name) && selections[group.name];
+      const saved = Object.hasOwn(selections, group.name) && selections[group.name];
+      const node = resolve(saved);
       if (node && group.proxies.some((member) => member.name === node)) {
-        await client.selectProxy(group.name, node).catch(() => {});
+        if (strict || (mode === 'global' && group.name === 'GLOBAL') || saved?.syntheticChain) {
+          await client.selectProxy(group.name, node);
+          verified.set(group.name, node);
+        } else await client.selectProxy(group.name, node).catch(() => {});
+      } else if (node && (strict || saved?.syntheticChain)) {
+        throw new ConnectionError('当前策略组无法恢复保存的出口。', 'CHAIN_SELECT_FAILED');
       }
+    }
+  }
+  if (chain?.enabled && chain.scope === 'select' && Object.entries(selections).some(([group, value]) =>
+    value?.syntheticChain && !verified.has(group))) {
+    throw new ConnectionError('保存的策略组或链式出口已失效。', 'CHAIN_SELECT_FAILED');
+  }
+  if (verified.size) {
+    const { proxies } = await client.getProxies();
+    for (const [name, node] of verified) {
+      if (proxies?.[name]?.now !== node) throw new ConnectionError('保存的策略组出口未生效。', 'CHAIN_SELECT_FAILED');
     }
   }
   if (mode === 'global') {
@@ -208,15 +237,17 @@ async function applySelections(client, selections, mode, chain) {
     }
     const freshGroups = await client.getGroups();
     const globalGroup = freshGroups.find((g) => g.name === 'GLOBAL');
-    const explicitGlobal = Object.hasOwn(selections, 'GLOBAL') ? selections.GLOBAL : '';
+    if (!globalGroup) throw new ConnectionError('未找到 GLOBAL 策略组。', 'GLOBAL_NO_PROXY');
+    const explicitGlobal = resolve(Object.hasOwn(selections, 'GLOBAL') && selections.GLOBAL);
+    const hasExplicit = explicitGlobal && globalGroup.now === explicitGlobal;
     const synthetic = new Set();
     if (chain?.enabled) {
       if (chain.chainName) synthetic.add(chain.chainName);
       if (chain.failoverGroup) synthetic.add(chain.failoverGroup);
       for (const g of groups) if (g.proxies.length === 1 && g.proxies[0].name === chain.chainName) synthetic.add(g.name);
     }
-    if (globalGroup && !explicitGlobal && (!globalGroup.now || globalGroup.now === 'DIRECT' || synthetic.has(globalGroup.now))) {
-      const builtIn = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE']);
+    if (!hasExplicit && (!globalGroup.now || globalGroup.now === 'DIRECT' || synthetic.has(globalGroup.now))) {
+      const builtIn = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'PASS-RULE', 'COMPATIBLE']);
       const candidates = globalGroup.proxies.filter(m => !builtIn.has(m.name) && !synthetic.has(m.name));
       const preferred = candidates.find(m => m.isGroup) || candidates[0];
       if (!preferred) {
@@ -224,10 +255,24 @@ async function applySelections(client, selections, mode, chain) {
       }
       await client.selectProxy('GLOBAL', preferred.name);
       const verified = (await client.getGroups()).find((g) => g.name === 'GLOBAL');
-      if (verified && verified.now !== preferred.name) {
+      if (verified?.now !== preferred.name) {
         throw new ConnectionError('全局模式出口切换未生效，请重试。', 'GLOBAL_SELECT_FAILED');
       }
     }
+  }
+}
+
+async function allocateSessionPorts(withProbe) {
+  if (!withProbe) return allocatePorts();
+  const probe = net.createServer();
+  await new Promise((resolve, reject) => {
+    probe.once('error', reject);
+    probe.listen({ host, port: 0, exclusive: true }, resolve);
+  });
+  try {
+    return { ...await allocatePorts(), chainProbePort: probe.address().port };
+  } finally {
+    await new Promise(resolve => probe.close(resolve));
   }
 }
 
@@ -311,6 +356,7 @@ async function connect() {
     const state = store.getState();
     const profileId = requireProfile(state);
     const { settings } = state;
+    core.assertResidentialExit(state.chainConfigs[profileId], state.residentialNodes);
     const isTun = settings.takeoverMode === 'tun' || settings.tunMode === true;
     const isSystemProxy = !isTun;
     errorCode = 'PROFILE_READ_FAILED';
@@ -339,14 +385,14 @@ async function connect() {
 
     errorCode = 'RUNTIME_CONFIG_FAILED';
     message = '无法生成运行配置，请检查订阅、DNS 和出口设置。';
-    const ports = await allocatePorts();
+    const ports = await allocateSessionPorts(state.chainConfigs[profileId]?.enabled);
     const renderOptions = {
       rawYaml, settings, geminiTarget: state.geminiTargets[profileId], dnsTarget: state.dnsTargets[profileId],
-      chainConfig: state.chainConfigs[profileId],
+      chainConfig: state.chainConfigs[profileId], residentialNodes: state.residentialNodes,
       dohRuntimeUrls: dohState?.runtimeUrls ?? [], tunEnabled: isTun,
     };
     const rendered = core.renderRuntimeConfig({
-      ...renderOptions, mixedPort: ports.mixedPort, controllerAddr: host + ':' + ports.controllerPort,
+      ...renderOptions, chainProbePort: ports.chainProbePort, mixedPort: ports.mixedPort, controllerAddr: host + ':' + ports.controllerPort,
       controllerSecret: ports.controllerSecret,
     });
     await stageRules(coreDir);
@@ -356,12 +402,16 @@ async function connect() {
     errorCode = 'CORE_START_FAILED';
     message = '无法启动 Mihomo 内核，请检查配置和可用端口。';
     const client = core.createMihomoClient({ host, port: ports.controllerPort, secret: ports.controllerSecret });
-    const session = { client, profileId, renderOptions, mixedPort: ports.mixedPort };
+    const session = { client, profileId, renderOptions, chainProbePort: ports.chainProbePort, mixedPort: ports.mixedPort };
     active = session;
     await runner.start({ configPath: runtimePath, coreDir, binaryPath });
     await client.waitReady(12_000);
     await checkListener(ports.mixedPort);
+    if (ports.chainProbePort) await checkListener(ports.chainProbePort);
     const liveConfigs = await client.getConfigs();
+    if (rendered.appliedSummary.guardedGlobal && liveConfigs?.mode?.toLowerCase() !== 'rule') {
+      throw new ConnectionError('全局防护规则未生效，已取消接管。', 'GUARDED_MODE_FAILED');
+    }
     if (liveConfigs?.['mixed-port'] !== ports.mixedPort) {
       throw new ConnectionError('本机代理监听端口验证失败，请重试连接。', 'MIXED_PORT_MISMATCH');
     }
@@ -379,7 +429,7 @@ async function connect() {
       }
     }
     if (isTun && !tunReady) {
-      const tailHint = runner.getTail().filter((line) => /error|fatal|wintun|tun|denied|in use/i.test(line)).slice(-2).join(' ; ');
+      const tailHint = state.residentialNodes.length ? '' : runner.getTail().filter((line) => /error|fatal|wintun|tun|denied|in use/i.test(line)).slice(-2).join(' ; ');
       const suffix = tailHint ? `（内核提示：${tailHint}）` : '';
       throw new ConnectionError('TUN 虚拟网卡未能成功启用（请检查管理员权限、虚拟网卡驱动或是否与其他 VPN 冲突），已取消接管。' + suffix, 'TUN_INIT_FAILED');
     }
@@ -408,7 +458,7 @@ async function connect() {
       reportCleanupError();
       throw new Error(status.lastError);
     }
-    if (error instanceof ConnectionError) {
+    if (error instanceof ConnectionError || error?.code === 'MISSING_RESIDENTIAL_EXIT') {
       errorCode = error.code;
       message = error.message;
     }
@@ -486,7 +536,7 @@ async function isolatedLineTest(session, group, node, mode, signal, stateRef) {
     const ports = await allocatePorts({ preferredMixedPort: 0 });
     const raw = await session.client.getProxies();
     const directTarget = Object.hasOwn(raw.proxies ?? raw, node);
-    const { yaml } = core.renderRuntimeConfig({
+    const { yaml, appliedSummary } = core.renderRuntimeConfig({
       ...session.renderOptions, settings: { ...session.renderOptions.settings, mode: 'global' },
       mixedPort: 0, tunEnabled: false, controllerAddr: host + ':' + ports.controllerPort,
       controllerSecret: ports.controllerSecret,
@@ -500,7 +550,7 @@ async function isolatedLineTest(session, group, node, mode, signal, stateRef) {
     await client.waitReady(10_000, signal);
     await checkListener(ports.mixedPort);
     signal.throwIfAborted();
-    await applySelections(client, store.getState().selections[session.profileId] ?? {}, 'rule');
+    await applySelections(client, store.getState().selections[session.profileId] ?? {}, 'rule', appliedSummary.chain);
     if (!directTarget) {
       const entry = (await client.getGroups()).find(({ name }) => name === group);
       if (!entry?.proxies.some((member) => member.name === node)) throw new Error('线路测试内核无法找到该节点。');
@@ -545,7 +595,9 @@ async function runChainProbe(options, single, ref) {
   }
   if (single && typeof options.entry !== 'string') throw Error('请选择中转节点。');
   const batch = core.prepareChainProbes({ rawYaml, exit: options.exit, entry: single ? options.entry : undefined,
-    optimizeMux: options.optimizeMux, maxCandidates: options.maxCandidates, candidates: options.candidates, delays });
+    residentialNodes: state.residentialNodes, ipv6: settings.ipv6, strictNoFallback: state.chainConfigs[profileId]?.strictNoFallback,
+    failover: state.chainConfigs[profileId]?.failover, optimizeMux: options.optimizeMux,
+    maxCandidates: options.maxCandidates, candidates: options.candidates, delays });
   const mode = single ? 'chain-test' : 'chain-optimize';
   const progress = (message, extra = {}) => send('testProgress', { mode, exit: options.exit, message, ...extra });
   progress('正在启动隔离测速内核…', { completed: 0, total: batch.pairs.length });
@@ -568,7 +620,7 @@ async function runChainProbe(options, single, ref) {
   let client;
   try {
     const ports = await allocatePorts({ preferredMixedPort: 0 });
-    const { yaml } = core.renderRuntimeConfig({ rawYaml, settings: { ...settings, mode: 'rule' },
+    const { yaml } = core.renderRuntimeConfig({ rawYaml, residentialNodes: state.residentialNodes, settings: { ...settings, mode: 'rule' },
       dohRuntimeUrls, dnsTarget: state.dnsTargets[profileId], mixedPort: 0, tunEnabled: false,
       controllerAddr: host + ':' + ports.controllerPort, controllerSecret: ports.controllerSecret, probeNodes: batch.nodes });
     const configPath = path.join(ref.directory, 'config.yaml');
@@ -711,6 +763,70 @@ async function relaunchAsAdmin() {
   });
 }
 
+async function exitLocation(url, mixedPort, signal, verifyTunnel) {
+  const limit = 32 * 1024;
+  const res = await httpsRequestViaProxy(new URL(url), { mixedPort, signal, verifyTunnel,
+    headers: { Accept: 'application/json', 'Accept-Encoding': 'identity', 'User-Agent': 'LunelleRoute-PC' } });
+  try {
+    if (res.statusCode !== 200 || Number(res.headers['content-length']) > limit) throw Error('体检接口响应无效。');
+    const chunks = [];
+    let bytes = 0;
+    for await (const chunk of res) {
+      bytes += chunk.length;
+      if (bytes > limit) throw Error('体检响应过大。');
+      chunks.push(chunk);
+    }
+    const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, bytes)));
+    const ip = data?.ip;
+    if (data?.success === false || data?.error || typeof ip !== 'string' || ip.includes('%') || !net.isIP(ip)) {
+      throw Error('体检接口返回的 IP 无效。');
+    }
+    const label = value => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 128) : '';
+    const asn = data.connection?.asn ?? data.asn;
+    return { ip, maskedIp: maskEndpoint(ip, 0).slice(0, -2), country: label(data.country_name ?? data.country),
+      region: label(data.region), city: label(data.city), isp: label(data.connection?.isp ?? data.org),
+      org: label(data.connection?.org ?? data.org), asn: Number.isSafeInteger(asn) ? 'AS' + asn : label(asn) };
+  } finally {
+    res.destroy();
+  }
+}
+
+async function checkResidentialExit() {
+  const session = active;
+  if (!session || status.state !== 'running') return { ok: false, error: '请先启动代理，再检查出口。' };
+  const chain = status.appliedSettings?.chain;
+  const probeRoute = session.chainProbePort ? 'chain' : 'default';
+  const verifyTunnel = session.chainProbePort && (async sourcePort => {
+    const { connections } = await session.client.getConnections();
+    const measured = connections.find(c => Number(c.metadata?.sourcePort) === sourcePort &&
+      c.metadata?.inboundName === 'lunelle-chain-probe');
+    if (!measured?.chains?.includes(chain.chainName)) throw Error('体检连接未经过指定的链式落地。');
+  });
+  const started = performance.now();
+  const urls = ['https://ipwho.is/', 'https://ipapi.co/json/'];
+  for (const [i, url] of urls.entries()) {
+    if (active !== session || status.state !== 'running') break;
+    // Keep the entire check within six seconds, reserving time for the second service.
+    const remaining = Math.floor(6000 - (performance.now() - started));
+    if (remaining <= 0) break;
+    const timer = new AbortController();
+    const timeout = setTimeout(() => timer.abort(), i === 0 ? Math.min(3000, remaining) : remaining);
+    try {
+      const location = await exitLocation(url, session.chainProbePort || session.mixedPort, timer.signal, verifyTunnel);
+      if (active !== session || status.state !== 'running') break;
+      return { ok: true, ...location, probeRoute, latencyMs: Math.round(performance.now() - started), chainEnabled: Boolean(chain?.enabled),
+        strictNoFallback: Boolean(session.chainProbePort && chain?.strictNoFallback), isResidentialExit: Boolean(session.chainProbePort && chain?.isResidentialExit),
+        summary: '已获取体检请求的实际出口，链路标志来自当前运行配置。', error: '' };
+    } catch {
+      // The second provider uses the same loopback proxy and verified TLS.
+    } finally {
+      clearTimeout(timeout);
+      timer.abort();
+    }
+  }
+  return { ok: false, error: '未能通过当前代理完成出口体检，请检查连接后重试。' };
+}
+
 function registerIpc() {
   const mutate = (operation) => (...args) => queue(async () => {
     await operation(...args);
@@ -736,6 +852,27 @@ function registerIpc() {
       mixedPort: status.state === 'running' ? status.mixedPort : null,
     })),
     importLocalYaml,
+    importResidentialNodes: payload => queue(() => {
+      const { nodes, errors } = parseResidentialBatch(payload?.text, { defaultProtocol: payload?.defaultProtocol, defaultTag: payload?.defaultTag });
+      const { added } = store.addResidentialNodes(nodes);
+      // Even a malformed paste may contain credentials outside the expected password slot.
+      return { added: added.map(residentialEditorNode), errors: errors.map(e => ({
+        line: e.line, raw: '', message: e.message.split('：')[0],
+      })), state: rendererState() };
+    }),
+    saveResidentialNode: payload => queue(() => {
+      const { node } = store.saveResidentialNode(payload);
+      return { node: residentialEditorNode(node), state: rendererState() };
+    }),
+    deleteResidentialNode: id => queue(async () => {
+      const state = store.deleteResidentialNode(id);
+      if (active && (state.chainConfigs[active.profileId]?.missingExit ||
+          (active.renderOptions.chainConfig?.strictNoFallback && active.renderOptions.chainConfig.exitResidentialId === id))) {
+        await disconnect();
+      }
+      return { state: rendererState() };
+    }),
+    checkResidentialExit,
     renameProfile: mutate((id, name) => store.renameProfile(id, name)),
     deleteProfile: mutate(async (id) => {
       if (active?.profileId === id) await disconnect();
@@ -766,7 +903,9 @@ function registerIpc() {
       const entry = (await client.getGroups()).find(({ name }) => name === group);
       if (!entry?.proxies.some((candidate) => candidate.name === node)) return { ok: false };
       await client.selectProxy(group, node);
-      await store.setSelection(profileId, group, node);
+      const chain = applied?.chain;
+      const synthetic = chain?.enabled && chain.scope === 'select' && (node === chain.chainName || node === chain.effectiveTarget);
+      await store.setSelection(profileId, group, synthetic ? { syntheticChain: true } : node);
       return { ok: true };
     }),
     testAllDelays,
@@ -775,11 +914,13 @@ function registerIpc() {
     getRecentGoogleLogs: () => [...recentGoogle].reverse(),
     exportDiagnostics: (options) => {
       const shouldCopy = options?.copy !== false;
+      const state = store.getState();
       const text = core.exportRedactedDiagnostics({
         appVersion: app.getVersion(),
         status: { ...status, phase: ({ running: 'connected',
           starting: 'connecting', stopping: 'disconnecting', stopped: 'disconnected' })[status.state] ?? status.state },
-        settings: store.getState().settings,
+        settings: state.settings, residentialCount: state.residentialNodes.length,
+        strictNoFallback: state.chainConfigs[state.activeId]?.strictNoFallback,
         dohState: status.dohState, lastError: status.lastError,
         proxyInfo: { enabled: status.systemProxyActive },
       });

@@ -9,8 +9,12 @@ import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLHandshakeException;
 
 public final class RouteChecks {
+  private static final java.util.concurrent.atomic.AtomicInteger ASSERTIONS =
+      new java.util.concurrent.atomic.AtomicInteger();
+
   static void check(boolean ok, String msg) {
     if (!ok) throw new AssertionError(msg);
+    ASSERTIONS.incrementAndGet();
   }
 
   static boolean contains(List<String> routes, String ip) throws Exception {
@@ -35,6 +39,13 @@ public final class RouteChecks {
     checkGeminiPrecedence();
     checkQuicModes();
     checkChainedProxy();
+    checkResidentialParsing();
+    String[] strictGlobalYaml = checkStrictResidentialRules();
+    String residentialYaml = checkResidentialRuntime();
+    checkResidentialDeletion();
+    checkChainSelectionIdentity();
+    checkResidentialRanking();
+    checkResidentialDiagnostics();
     checkPackagePairs();
     checkBootstrap();
     checkDnsFailures();
@@ -263,6 +274,12 @@ public final class RouteChecks {
     System.out.println("PASS: connection parsing, redaction, classification, search and 80-entry eviction.");
     System.out.println("PASS: chain role weighting, stable sorting and custom domain validation.");
     System.out.println("PASS: connection tracking with the Google preset disabled and session reset.");
+    if (args.length >= 2 && "--emit-residential-yaml".equals(args[0])) {
+      java.nio.file.Files.write(java.nio.file.Paths.get(args[1]), residentialYaml.getBytes(StandardCharsets.UTF_8));
+      for (int i = 2; i < args.length && i - 2 < strictGlobalYaml.length; i++)
+        java.nio.file.Files.write(java.nio.file.Paths.get(args[i]), strictGlobalYaml[i - 2].getBytes(StandardCharsets.UTF_8));
+    }
+    System.out.println("PASS: " + ASSERTIONS.get() + " assertions.");
   }
 
   static void checkPerformanceProfile() throws Exception {
@@ -1232,7 +1249,7 @@ public final class RouteChecks {
     check(chainMember(all, "proxies", "链式落地 2").containsKey("smux"), "optional SMUX optimization");
     check(ProfileConfig.list(all.get("rules")).equals(Arrays.asList("DOMAIN,deny.example,REJECT",
         "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT", "DOMAIN,chatgpt.com,链式落地 2",
-        "IP-CIDR,192.0.2.0/24,local,no-resolve", "SUB-RULE,(NETWORK,TCP),nested", "MATCH,链式落地 2",
+        "IP-CIDR,192.0.2.0/24,local,no-resolve", "SUB-RULE,(NETWORK,TCP),nested", "NETWORK,UDP,REJECT", "MATCH,链式落地 2",
         "DOMAIN,unreachable.example,REJECT-DROP")), "all scope redirects proxy actions and keeps local routes");
     check(ProfileConfig.dict(all.get("sub-rules")).get("nested").equals(Arrays.asList(
         "DOMAIN,remote.example,链式落地 2", "MATCH,DIRECT")), "all scope applies to sub-rules");
@@ -1311,17 +1328,455 @@ public final class RouteChecks {
     values.put("chain.profileA.scope", "select");
     values.put("chain.profileA.optimizeMux", false);
     values.put("chain.profileA.failover", false);
+    values.put("chain.profileA.strictNoFallback", true);
     values.put("chain.profileA.aiPresets", "gemini,chatgpt");
     values.put("chain.profileA.customDomains", "sample.example\nextra.example");
     ProfileConfig.ChainConfig configured = Store.readChainConfig(values, "profileA");
     check(configured.enabled && "hop".equals(configured.entry) && "exit".equals(configured.exit)
         && "select".equals(configured.scope) && !configured.optimizeMux && !configured.failover
+        && configured.strictNoFallback
         && "gemini,chatgpt".equals(configured.aiPresets)
         && "sample.example\nextra.example".equals(configured.customDomains), "read all saved chain fields");
     ProfileConfig.ChainConfig defaults = Store.readChainConfig(values, "profileB");
     check(!defaults.enabled && defaults.entry.isEmpty() && defaults.exit.isEmpty()
         && "gemini".equals(defaults.scope) && defaults.optimizeMux && defaults.failover
+        && !defaults.strictNoFallback
         && "gemini".equals(defaults.aiPresets) && defaults.customDomains.isEmpty(), "isolated profile defaults");
+  }
+
+  private static void checkResidentialParsing() {
+    ResidentialProxy.Node plain = ResidentialProxy.parseLine("192.0.2.10:1080:owner:p:a:ss", null, null);
+    check("socks5".equals(plain.protocol) && "192.0.2.10".equals(plain.server) && plain.port == 1080
+        && "owner".equals(plain.username) && "p:a:ss".equals(plain.password), "plain residential credentials");
+    check("静态住宅 · 192.0.*.*:1080".equals(plain.name), "default name masks the residential endpoint");
+    ResidentialProxy.BatchResult invalid = ResidentialProxy.parseBatch(
+        "# comment\n192.0.2.10:misplacedSecret:owner:pass\nsecretScheme://host:1080\n"
+            + "secret/password:1080#secretRemark", null, null);
+    check(invalid.errors.equals(Arrays.asList("第 2 行：端口无效", "第 3 行：住宅 IP 协议不受支持",
+        "第 4 行：住宅 IP 主机包含非法字符（空格、逗号、控制字符或路径斜杠）。")),
+        "bad batch rows never echo a host, scheme, credential or remark");
+    ResidentialProxy.BatchResult oversized = ResidentialProxy.parseBatch(
+        " ".repeat(32769), null, null);
+    check(oversized.nodes.isEmpty() && oversized.errors.equals(
+        Collections.singletonList("输入过长（最多 32,768 个字符）")), "oversized batch returns a safe error");
+    ResidentialProxy.Node socks = ResidentialProxy.parseLine(
+        "socks5://owner:p%3Ass@[2001:db8::1]:1080#Residential", null, null);
+    check("socks5".equals(socks.protocol) && "2001:db8::1".equals(socks.server)
+        && "p:ss".equals(socks.password) && "Residential".equals(socks.name), "SOCKS URI with IPv6");
+    ResidentialProxy.Node http = ResidentialProxy.parseLine("http://owner:pass@home.example:8080", null, null);
+    Map<String, Object> httpMap = ResidentialProxy.toMihomoMap(http, "Home HTTP");
+    check("http".equals(httpMap.get("type")) && !httpMap.containsKey("tls")
+        && Boolean.FALSE.equals(httpMap.get("udp")), "plain HTTP transport");
+    ResidentialProxy.Node https = ResidentialProxy.parseLine("https://owner:pass@home.example:443", null, null);
+    Map<String, Object> httpsMap = ResidentialProxy.toMihomoMap(https, "Home HTTPS");
+    check("http".equals(httpsMap.get("type")) && Boolean.TRUE.equals(httpsMap.get("tls"))
+        && Boolean.FALSE.equals(httpsMap.get("udp")), "HTTPS maps to TLS HTTP");
+    ResidentialProxy.Node flags = new ResidentialProxy.Node("id", "带备注", "socks5", "home.example",
+        1080, "user\\name", "密:码", true, true, true, "双ISP家宽", "多行\n备注\t内容");
+    String saved = ResidentialProxy.serializeList(Arrays.asList(plain, socks, http, https, flags));
+    List<ResidentialProxy.Node> restored = ResidentialProxy.deserializeList(saved);
+    check(restored.size() == 5 && plain.id.equals(restored.get(0).id) && "p:a:ss".equals(restored.get(0).password)
+        && flags.note.equals(restored.get(4).note) && flags.username.equals(restored.get(4).username)
+        && restored.get(4).udp && restored.get(4).tls && restored.get(4).skipCertVerify
+        && saved.equals(ResidentialProxy.serializeList(restored)), "residential persistence round trip");
+    System.out.println("PASS: residential input formats and persistence round trip.");
+  }
+
+  private static String checkResidentialRuntime() throws Exception {
+    String source = "transport: &hop {type: socks5, server: 192.0.2.21, port: 1080, password: 0007}\n"
+        + "proxies:\n  - {name: Relay, <<: *hop}\n  - {name: Home, <<: *hop}\n"
+        + "proxy-providers:\n  Home 2: {type: inline, payload: [{name: Home 3, <<: *hop}]}\n"
+        + "proxy-groups:\n"
+        + "  - {name: Home 4, type: select, proxies: [Relay]}\n"
+        + "  - {name: Automatic, type: select, include-all-proxies: true, exclude-filter: old}\n"
+        + "rules: ['MATCH,Home 4']\n";
+    ResidentialProxy.Node home = ResidentialProxy.parseLine(
+        "socks5://test:pass%3Aword@home.example:1080#Home", null, null);
+    List<ResidentialProxy.Node> residential = Collections.singletonList(home);
+    check(ProfileConfig.resolvedResidentialNames(source, residential).equals(Collections.singleton("Home 5"))
+        && ProfileConfig.chainExits(source, residential).equals(Arrays.asList("Relay", "Home", "Home 5")),
+        "catalog avoids static proxies, provider names, provider payload names and group names");
+    ProfileConfig.ChainConfig strict = new ProfileConfig.ChainConfig(true, "Relay", home.id, "all",
+        true, true, "", "", true);
+    String yaml = renderResidential(source, strict, residential, "rule", true).yaml;
+    Map<String, Object> config = ProfileConfig.mapping(yaml);
+    Map<String, Object> original = chainMember(config, "proxies", "Home");
+    Map<String, Object> injected = chainMember(config, "proxies", "Home 5");
+    Map<String, Object> chained = chainMember(config, "proxies", "链式落地");
+    check("192.0.2.21".equals(original.get("server")) && yaml.contains("0007")
+        && yaml.contains("&hop") && yaml.contains("*hop"), "subscription scalars and aliases survive injection");
+    check("home.example".equals(injected.get("server")) && "pass:word".equals(injected.get("password"))
+        && !injected.containsKey("dialer-proxy") && "Relay".equals(chained.get("dialer-proxy"))
+        && injected.get("server").equals(chained.get("server")), "injected residential exit is cloned with a dialer");
+    check(ProfileConfig.mapping(new BenchRoute("residential-checks").attach(yaml)).get("proxies")
+        .equals(config.get("proxies")), "benchmark attachment preserves both residential proxies");
+    check(ProfileConfig.list(config.get("proxy-groups")).stream()
+        .map(ProfileConfig::dict).noneMatch(group -> "fallback".equals(group.get("type")))
+        && "链式落地".equals(ProfileConfig.catchAllTarget(config)), "strict chain never emits a fallback");
+    check("old`^Home 5$`^链式落地$".equals(chainMember(config, "proxy-groups", "Automatic").get("exclude-filter")),
+        "automatic groups exclude both injected residential proxies");
+    ProfileConfig.ChainConfig automatic = new ProfileConfig.ChainConfig(true, "Automatic", home.id, "all",
+        true, true, "", "", true);
+    check("Automatic".equals(chainMember(ProfileConfig.mapping(
+        renderResidential(source, automatic, residential, "rule", true).yaml), "proxies", "链式落地")
+        .get("dialer-proxy")), "automatic upstream excludes the residential exit from implicit dependencies");
+    try {
+      renderResidential(source.replace("exclude-filter: old", "exclude-filter: old, proxies: [Home 5]"),
+          automatic, residential, "rule", true);
+      throw new AssertionError("an explicit upstream dependency on its exit must still be rejected");
+    } catch (IllegalArgumentException expected) {
+      check(expected.getMessage().contains("环路"), "explicit residential dependency still triggers cycle check");
+    }
+    List<String> stun = Arrays.asList("AND,((NETWORK,UDP),(DST-PORT,3478)),REJECT",
+        "AND,((NETWORK,UDP),(DST-PORT,5349)),REJECT", "AND,((NETWORK,UDP),(DST-PORT,19302)),REJECT");
+    List<?> rules = ProfileConfig.list(config.get("rules"));
+    check(rules.subList(0, 3).equals(stun), "STUN rejects precede every other rule");
+    String duplicate = source.replace("rules: ['MATCH,Home 4']", "rules: ['MATCH,Home 4', '" + stun.get(0) + "']");
+    List<?> deduped = ProfileConfig.list(ProfileConfig.mapping(
+        renderResidential(duplicate, strict, residential, "rule", true).yaml).get("rules"));
+    check(Collections.frequency(deduped, stun.get(0)) == 1 && deduped.get(0).equals(stun.get(0)),
+        "guard moves an existing STUN reject ahead of MATCH without duplication");
+    ProfileConfig.ChainConfig compatible = new ProfileConfig.ChainConfig(true, "Relay", "Home 5", "all",
+        true, true, "", "");
+    Map<String, Object> unguarded = ProfileConfig.mapping(
+        renderResidential(source, compatible, residential, "rule", false).yaml);
+    check("fallback".equals(chainMember(unguarded, "proxy-groups", "链式容灾").get("type"))
+        && "链式容灾".equals(ProfileConfig.catchAllTarget(unguarded)), "legacy fallback still works by resolved name");
+    check(Collections.disjoint(ProfileConfig.list(unguarded.get("rules")), stun), "guard off leaves STUN rules alone");
+    Map<String, Object> direct = ProfileConfig.mapping(
+        renderResidential(source, strict, residential, "direct", true).yaml);
+    check("direct".equals(direct.get("mode")) && Collections.disjoint(ProfileConfig.list(direct.get("rules")), stun),
+        "direct mode skips residential guard");
+    String globalSource = source.replace("proxy-groups:\n", "proxy-groups:\n"
+        + "  - {name: GLOBAL, type: select, include-all: true, proxies: [Relay], exclude-filter: old}\n");
+    ProfileConfig.Rendered global = renderResidential(globalSource, strict, residential, "global", true);
+    Map<String, Object> globalConfig = ProfileConfig.mapping(global.yaml);
+    check("rule".equals(globalConfig.get("mode")) && "链式落地".equals(global.globalChainTarget)
+        && ProfileConfig.list(globalConfig.get("rules")).subList(0, 3).equals(stun)
+        && "链式落地".equals(ProfileConfig.catchAllTarget(globalConfig)), "guard enforces STUN before global routing");
+    Map<String, Object> globalGroup = chainMember(globalConfig, "proxy-groups", "GLOBAL");
+    check(!globalGroup.containsKey("include-all") && !globalGroup.containsKey("use")
+        && globalGroup.get("proxies").equals(Collections.singletonList("链式落地")),
+        "strict GLOBAL exposes only the chain to native switching");
+    check("silent".equals(config.get("log-level")), "native logs never expose residential dial errors or node names");
+    Map<String, Object> homesOnly = ProfileConfig.mapping(
+        renderResidential(source, ProfileConfig.ChainConfig.DEFAULT, residential, "rule", true).yaml);
+    check(ProfileConfig.list(homesOnly.get("rules")).subList(0, 3).equals(stun),
+        "guard applies when residential proxies exist without an enabled chain");
+    ResidentialProxy.Node reserved = ResidentialProxy.parseLine("192.0.2.31:1080#PASS-RULE", null, null);
+    ResidentialProxy.Node regexName = ResidentialProxy.parseLine(
+        "192.0.2.32:1080#Home.[VIP]`+", null, null);
+    List<ResidentialProxy.Node> specialNames = Arrays.asList(reserved, regexName);
+    Map<String, Object> withSpecialNames = ProfileConfig.mapping(renderResidential(globalSource,
+        ProfileConfig.ChainConfig.DEFAULT, specialNames, "rule", false).yaml);
+    check("PASS-RULE 2".equals(ProfileConfig.residentialIdToName(globalSource, specialNames).get(reserved.id))
+        && "old`^PASS-RULE 2$`^Home\\.\\[VIP\\]\\x60\\+$".equals(
+            chainMember(withSpecialNames, "proxy-groups", "GLOBAL").get("exclude-filter")),
+        "include-all escapes residential name patterns and reserves the Mihomo PASS-RULE keyword");
+    ProfileConfig.ChainConfig legacyChain = new ProfileConfig.ChainConfig(true, "Relay", "Home", "all",
+        true, false, "", "");
+    Map<String, Object> chainOnly = ProfileConfig.mapping(
+        renderResidential(source, legacyChain, Collections.emptyList(), "rule", true).yaml);
+    check(ProfileConfig.list(chainOnly.get("rules")).subList(0, 3).equals(stun),
+        "guard applies to an enabled chain without residential proxies");
+    List<?> bootstrap = ProfileConfig.list(ProfileConfig.dict(config.get("dns")).get("proxy-server-nameserver"));
+    check(!bootstrap.isEmpty() && Boolean.TRUE.equals(ProfileConfig.dict(config.get("dns")).get("enable")),
+        "domain residential proxy has a separate enabled bootstrap resolver");
+    String routedDns = source + "dns:\n  enable: true\n  nameserver: ['https://1.1.1.1/dns-query#Home 4']\n"
+        + "  proxy-server-nameserver: ['https://1.1.1.1/dns-query#RULES&h3=false']\n"
+        + "  proxy-server-nameserver-policy: {home.example: 'https://1.1.1.1/dns-query#Home 4'}\n";
+    Map<String, Object> resolved = ProfileConfig.dict(ProfileConfig.mapping(
+        renderResidential(routedDns, strict, residential, "rule", true).yaml).get("dns"));
+    check(containsNoProxyDnsRoute(resolved.get("proxy-server-nameserver"))
+        && containsNoProxyDnsRoute(ProfileConfig.dict(
+            resolved.get("proxy-server-nameserver-policy")).get("home.example"))
+        && ProfileConfig.list(resolved.get("nameserver")).equals(
+            Collections.singletonList("https://1.1.1.1/dns-query#Home 4")), "DNS bootstrap avoids routed node lookups");
+    System.out.println("PASS: residential runtime injection, strict chain, STUN guard and DNS bootstrap.");
+    return yaml;
+  }
+
+  private static boolean containsNoProxyDnsRoute(Object value) {
+    String text = String.valueOf(value);
+    return !text.contains("RULES") && !text.contains("Home 4") && text.contains("https://1.1.1.1/dns-query");
+  }
+
+  private static String[] checkStrictResidentialRules() {
+    String src = "proxies: [{name: Relay, type: socks5, server: 192.0.2.21, port: 1080, udp: true}, "
+        + "{name: Airport, type: http, server: 192.0.2.22, port: 8080}]\n"
+        + "proxy-groups: [{name: Mixed, type: select, proxies: [Relay, Airport]}]\n"
+        + "rules: ['DOMAIN,lan.example,DIRECT', 'MATCH,Airport']\n";
+    ResidentialProxy.Node tcpHome = ResidentialProxy.parseLine("192.0.2.30:1080#Home", null, null);
+    ResidentialProxy.Node udpHome = new ResidentialProxy.Node("udp-home", "Home", "socks5", "192.0.2.30",
+        1080, "", "", true, false, false, "静态住宅", "");
+    ResidentialProxy.Node httpHome = ResidentialProxy.parseLine("https://192.0.2.31:443#TLS Home", null, null);
+    Map<String, String> apps = new LinkedHashMap<>();
+    apps.put("a.forward", "Airport");
+    apps.put("b.direct", "DIRECT");
+    apps.put("c.deny", "REJECT");
+    apps.put("d.drop", "REJECT-DROP");
+    List<?> ai = strictResidentialRules(src, tcpHome, "Relay", "gemini", "rule", true, true, false, apps);
+    String aiUdp = "AND,((NETWORK,UDP),(DOMAIN,ai.example)),REJECT";
+    String aiTcp = "DOMAIN,ai.example,链式落地";
+    check(ai.subList(0, 2).equals(Arrays.asList("PROCESS-NAME,c.deny,REJECT", "PROCESS-NAME,d.drop,REJECT-DROP"))
+        && ai.indexOf(aiUdp) >= 2 && ai.indexOf(aiTcp) == ai.indexOf(aiUdp) + 1
+        && ai.indexOf(aiTcp) < ai.indexOf("PROCESS-NAME,a.forward,Airport")
+        && ai.indexOf(aiTcp) < ai.indexOf("PROCESS-NAME,b.direct,DIRECT")
+        && ai.contains("MATCH,Airport"), "strict AI rejects UDP and precedes every forwarding app rule");
+    List<?> all = strictResidentialRules(src, tcpHome, "Relay", "all", "rule", true, true, false, apps);
+    check(all.contains("PROCESS-NAME,a.forward,链式落地") && all.contains("PROCESS-NAME,b.direct,DIRECT")
+        && !all.contains("PROCESS-NAME,a.forward,Airport") && all.contains("NETWORK,UDP,REJECT")
+        && all.indexOf("DOMAIN,lan.example,DIRECT") < all.indexOf("NETWORK,UDP,REJECT")
+        && all.indexOf("NETWORK,UDP,REJECT") + 1 == all.indexOf("MATCH,链式落地"),
+        "strict all redirects app forwarding and stops nonlocal UDP after local rules");
+    List<?> directCatchAll = strictResidentialRules(src.replace("MATCH,Airport", "match , DIRECT"),
+        tcpHome, "Relay", "all", "rule", true, false, false, Collections.emptyMap());
+    check(directCatchAll.subList(directCatchAll.size() - 2, directCatchAll.size())
+        .equals(Arrays.asList("NETWORK,UDP,REJECT", "MATCH,链式落地")),
+        "an unconditional subscription DIRECT does not bypass strict all");
+    check(strictResidentialRules(src, tcpHome, "Relay", "gemini", "rule", false, false, false,
+        Collections.emptyMap()).contains(aiUdp), "AI scope without failover also rejects unsupported UDP");
+    check(strictResidentialRules(src, udpHome, "Mixed", "all", "rule", false, false, false,
+        Collections.emptyMap()).contains("NETWORK,UDP,REJECT"), "TCP-only member of an upstream group blocks UDP");
+    check(strictResidentialRules(src, udpHome, "Relay", "gemini", "rule", true, false, false,
+        Collections.emptyMap()).contains(aiTcp)
+        && !strictResidentialRules(src, udpHome, "Relay", "gemini", "rule", true, false, false,
+            Collections.emptyMap()).contains(aiUdp), "a fully UDP-capable chain keeps UDP available");
+    check(strictResidentialRules(src, httpHome, "Relay", "gemini", "rule", true, false, false,
+        Collections.emptyMap()).contains(aiUdp), "HTTPS residential exit blocks UDP");
+    String disabled = src.replace("proxies: [Relay, Airport]", "proxies: [Relay], disable-udp: true");
+    check(strictResidentialRules(disabled, udpHome, "Mixed", "gemini", "rule", true, false, false,
+        Collections.emptyMap()).contains(aiUdp), "upstream group disable-udp is honored");
+    String wireguard = src.replace("Relay, type: socks5, server: 192.0.2.21, port: 1080, udp: true",
+        "Relay, type: wireguard, server: 192.0.2.21, port: 51820");
+    check(strictResidentialRules(wireguard, udpHome, "Relay", "gemini", "rule", true, false, false,
+        Collections.emptyMap()).contains(aiUdp), "Mihomo WireGuard requires an explicit UDP opt-in");
+    check(!strictResidentialRules(wireguard.replace("port: 51820", "port: 51820, udp: true"), udpHome,
+        "Relay", "gemini", "rule", true, false, false, Collections.emptyMap()).contains(aiUdp),
+        "enabling WireGuard UDP makes the whole chain UDP-capable");
+    String remote = src.replace("proxies: [Relay, Airport]", "use: [Remote]")
+        + "proxy-providers: {Remote: {type: file, path: ./provider.yaml}}\n";
+    check(strictResidentialRules(remote, udpHome, "Mixed", "gemini", "rule", true, false, false,
+        Collections.emptyMap()).contains(aiUdp), "unknown provider membership cannot prove UDP support");
+    String inline = remote.replace("type: file, path: ./provider.yaml",
+        "type: inline, payload: [{name: Dynamic, type: socks5, udp: true}]");
+    check(!strictResidentialRules(inline, udpHome, "Mixed", "gemini", "rule", true, false, false,
+        Collections.emptyMap()).contains(aiUdp), "UDP-capable inline providers permit UDP");
+    List<?> globalAi = strictResidentialRules(src, tcpHome, "Relay", "gemini", "global", true, true, false,
+        Collections.emptyMap());
+    check(globalAi.equals(Arrays.asList("AND,((NETWORK,UDP),(DST-PORT,443)),REJECT", aiUdp, aiTcp, "MATCH,GLOBAL")),
+        "strict global AI protects configured domains with STUN guard disabled");
+    List<?> guardedAi = strictResidentialRules(src, tcpHome, "Relay", "gemini", "global", true, true, true,
+        Collections.emptyMap());
+    check(guardedAi.subList(1, 4).equals(ResidentialProxy.STUN_BLOCK_RULES)
+        && guardedAi.subList(4, guardedAi.size()).equals(globalAi.subList(1, globalAi.size())),
+        "strict global AI places STUN guard before domain rejects");
+    List<?> globalAll = strictResidentialRules(src, tcpHome, "Relay", "all", "global", false, false, false,
+        Collections.emptyMap());
+    check(globalAll.equals(Arrays.asList("AND,((NETWORK,UDP),(DST-PORT,443)),REJECT",
+        "NETWORK,UDP,REJECT", "MATCH,GLOBAL")), "global all without failover rejects unsupported UDP");
+    ProfileConfig.ChainConfig strictAi = new ProfileConfig.ChainConfig(true, "Relay", tcpHome.id, "gemini",
+        true, true, "gemini", "ai.example", true);
+    ProfileConfig.ChainConfig strictAll = new ProfileConfig.ChainConfig(true, "Relay", tcpHome.id, "all",
+        true, true, "", "", true);
+    ProfileConfig.Rendered locked = renderResidential(src, strictAll, Collections.singletonList(tcpHome), "global", false);
+    Map<String, Object> lockedConfig = ProfileConfig.mapping(locked.yaml);
+    check("rule".equals(lockedConfig.get("mode")) && locked.guardedGlobal
+        && "链式落地".equals(locked.globalChainTarget) && "链式落地".equals(locked.globalDefaultTarget)
+        && chainMember(lockedConfig, "proxy-groups", "GLOBAL").get("proxies").equals(
+            Collections.singletonList("链式落地")), "strict all synthesizes a locked GLOBAL even with STUN disabled");
+    System.out.println("PASS: strict AI and all-scope UDP termination, app precedence and guarded global modes.");
+    return new String[]{renderResidential(src, strictAi, Collections.singletonList(tcpHome), "global", true).yaml,
+        locked.yaml};
+  }
+
+  private static List<?> strictResidentialRules(String source, ResidentialProxy.Node home, String entry,
+      String scope, String mode, boolean strict, boolean failover, boolean guard, Map<String, String> apps) {
+    ProfileConfig.ChainConfig chain = new ProfileConfig.ChainConfig(true, entry, home.id, scope,
+        true, failover, "", "ai.example", strict);
+    ProfileConfig.Rendered rendered = ProfileConfig.renderProfile(source, false, false, "", apps, "",
+        Collections.emptySet(), mode, false, "", "", null, "", true, chain, "",
+        true, true, true, Collections.singletonList(home), guard);
+    Map<String, Object> config = ProfileConfig.mapping(rendered.yaml);
+    check("rule".equals(config.get("mode")), "UDP and strict domain rules run in core rule mode");
+    if ("global".equals(mode))
+      check(rendered.guardedGlobal && ProfileConfig.catchAllTarget(config).equals(rendered.globalDefaultTarget),
+          "guarded global reports its effective catch-all");
+    return ProfileConfig.list(config.get("rules"));
+  }
+
+  private static void checkChainSelectionIdentity() {
+    String source = "proxies: [{name: Relay, type: socks5, server: 192.0.2.21, port: 1080}]\n"
+        + "proxy-groups: [{name: Main, type: select, proxies: [Relay]}]\nrules: ['MATCH,Main']\n";
+    ResidentialProxy.Node home = ResidentialProxy.parseLine("192.0.2.30:1080#Home", null, null);
+    List<ResidentialProxy.Node> homes = Collections.singletonList(home);
+    ProfileConfig.ChainConfig select = new ProfileConfig.ChainConfig(true, "Relay", home.id, "select",
+        true, false, "", "", true);
+    String refreshed = source.replace("port: 1080}]",
+        "port: 1080}, {name: Home, type: http, server: 192.0.2.28, port: 8080}, "
+            + "{name: 链式落地, type: http, server: 192.0.2.29, port: 8080}]");
+    ProfileConfig.Rendered first = renderResidential(source, select, homes, "rule", false);
+    ProfileConfig.Rendered second = renderResidential(refreshed, select, homes, "rule", false);
+    check("Home".equals(ProfileConfig.resolveExitDisplayName(source, homes, home.id))
+        && "Home 2".equals(ProfileConfig.residentialIdToName(refreshed, homes).get(home.id))
+        && "Home 2".equals(ProfileConfig.resolveExitDisplayName(refreshed, homes, home.id))
+        && "Relay".equals(ProfileConfig.resolveExitDisplayName(refreshed, homes, "Relay")),
+        "residential ID follows its renamed exit across a subscription refresh");
+    check("192.0.2.30".equals(chainMember(ProfileConfig.mapping(second.yaml), "proxies", "链式落地 2").get("server")),
+        "strict residential chain keeps the residential server after a subscription collision");
+    check(home.id.equals(second.residentialExitId) && second.selectChainGroups.contains("Main")
+        && second.selectChainGroups.contains("GLOBAL"),
+        "runtime keeps the active residential ID and the groups that can select its synthetic chain");
+    String providerSource = source.replace("proxies: [Relay]}]", "proxies: [Relay], use: [Remote], exclude-type: 'http|socks5'}]")
+        + "proxy-providers: {Remote: {type: file, path: ./provider.yaml}}\n";
+    ProfileConfig.Rendered provider = renderResidential(providerSource, select, homes, "rule", false);
+    check(!provider.selectChainGroups.contains("Main") && provider.selectChainGroups.contains("链式代理")
+        && !ProfileConfig.list(chainMember(ProfileConfig.mapping(provider.yaml), "proxy-groups", "Main")
+            .get("proxies")).contains("链式落地"), "a provider namesake cannot replace a chain filtered out by adapter type");
+    check("链式落地".equals(first.selectChainTarget) && "链式落地 2".equals(second.selectChainTarget)
+        && "链式落地 2".equals(RouteService.restoreSelection(
+            "__LUNELLE_CHAIN__", first.selectChainTarget, second.selectChainTarget))
+        && "链式落地 2".equals(RouteService.restoreSelection(
+            "链式落地", first.selectChainTarget, second.selectChainTarget))
+        && "Relay".equals(RouteService.restoreSelection("Relay", first.selectChainTarget, second.selectChainTarget))
+        && RouteService.restoreSelection("__LUNELLE_CHAIN__", first.selectChainTarget, "").isEmpty(),
+        "saved synthetic chain resolves by identity after a subscription adds its old name");
+    RouteService.appliedStrictGlobalTarget = "链式落地 2";
+    RouteService.appliedStrictGlobalAll = true;
+    RouteService.appliedSelectChainTarget = second.selectChainTarget;
+    try {
+      check(RouteService.isGlobalSwitchBlocked("Relay") && !RouteService.isGlobalSwitchBlocked("链式落地 2"),
+          "applied strict global all blocks switching to a subscription node");
+      check("__LUNELLE_CHAIN__".equals(RouteService.encodeChainSelection(second.selectChainTarget))
+          && "Relay".equals(RouteService.encodeChainSelection("Relay")), "online chain selection uses a stable key");
+    } finally {
+      RouteService.appliedStrictGlobalAll = false;
+      RouteService.appliedStrictGlobalTarget = "";
+      RouteService.appliedSelectChainTarget = "";
+    }
+    check(!RouteService.isGlobalSwitchBlocked("Relay"), "normal global allows switching");
+    System.out.println("PASS: stable residential and synthetic chain identities across subscription changes.");
+  }
+
+  private static void checkResidentialDeletion() throws Exception {
+    String raw = "proxies: [{name: Relay, type: socks5, server: 192.0.2.21, port: 1080}, "
+        + "{name: Home, type: http, server: 192.0.2.28, port: 8080}]\n";
+    ResidentialProxy.Node home = ResidentialProxy.parseLine("192.0.2.30:1080#Home", null, null);
+    List<ResidentialProxy.Node> homes = Collections.singletonList(home);
+    Map<String, Object> values = new HashMap<>();
+    values.put("residentialNodes", ResidentialProxy.serializeList(homes));
+    for (String key : Arrays.asList("strictId", "strictName", "ordinary")) {
+      values.put("chain." + key + ".enabled", true);
+      values.put("chain." + key + ".entry", "Relay");
+      values.put("chain." + key + ".exit", key.equals("strictId") ? home.id : "Home 2");
+      values.put("chain." + key + ".strictNoFallback", !key.equals("ordinary"));
+    }
+    values.put("chain.airport.enabled", true);
+    values.put("chain.airport.exit", "Home");
+    android.content.SharedPreferences.Editor editor = (android.content.SharedPreferences.Editor)
+        java.lang.reflect.Proxy.newProxyInstance(RouteChecks.class.getClassLoader(),
+            new Class<?>[]{android.content.SharedPreferences.Editor.class}, (proxy, method, args) -> {
+              switch (method.getName()) {
+                case "putString": case "putBoolean": values.put((String) args[0], args[1]); return proxy;
+                case "apply": return null;
+                default: throw new AssertionError(method);
+              }
+            });
+    android.content.SharedPreferences prefs = (android.content.SharedPreferences)
+        java.lang.reflect.Proxy.newProxyInstance(RouteChecks.class.getClassLoader(),
+            new Class<?>[]{android.content.SharedPreferences.class}, (proxy, method, args) -> {
+              switch (method.getName()) {
+                case "getAll": return new HashMap<>(values);
+                case "getString": return values.getOrDefault(args[0], args[1]);
+                case "edit": return editor;
+                default: throw new AssertionError(method);
+              }
+            });
+    java.nio.file.Path root = java.nio.file.Files.createTempDirectory("route-runtime-checks");
+    java.nio.file.Path active = java.nio.file.Files.createDirectory(root.resolve("active")).resolve("config.yaml");
+    java.nio.file.Path stale = java.nio.file.Files.createDirectory(root.resolve("stale")).resolve("config.yaml");
+    java.nio.file.Path staleBackup = stale.resolveSibling("config.yaml.bak");
+    java.nio.file.Path staleNew = stale.resolveSibling("config.yaml.new");
+    java.nio.file.Path unrelated = stale.resolveSibling("provider.yaml");
+    try {
+      for (java.nio.file.Path file : Arrays.asList(active, stale, staleBackup, staleNew, unrelated))
+        java.nio.file.Files.write(file, new byte[]{1});
+      Store.deleteResidentialNode(prefs, home.id, ignored -> raw, root.toFile(), active.toFile());
+      List<ResidentialProxy.Node> kept = ResidentialProxy.deserializeList((String) values.get("residentialNodes"));
+      check(kept.isEmpty(), "deletion removes the residential credentials from the catalog");
+      for (String key : Arrays.asList("strictId", "strictName")) {
+        ProfileConfig.ChainConfig chain = Store.readChainConfig(values, key);
+        check(chain.enabled && chain.exit.equals("__MISSING_RESIDENTIAL__:" + home.id),
+            "deleted strict residential exit remains enabled with a missing identity");
+        try {
+          renderResidential(raw, chain, kept, "rule", false);
+          throw new AssertionError("deleted strict exit must block configuration");
+        } catch (IllegalArgumentException blocked) {
+          check("严格防串 IP 链路的住宅落地已被删除，为防止串回机房 IP 已阻断连接；请重选住宅落地或关闭防串 IP 严格模式。"
+              .equals(blocked.getMessage()), "strict deletion reports how to regain connectivity");
+        }
+        ProfileConfig.ChainConfig loosened = new ProfileConfig.ChainConfig(true, "Relay", chain.exit, "all",
+            true, true, "", "", false);
+        check(renderResidential(raw, loosened, kept, "rule", false).chainNodeName.isEmpty(),
+            "disabling strict mode recovers from a deleted exit");
+      }
+      check(!Store.readChainConfig(values, "ordinary").enabled && Store.readChainConfig(values, "airport").enabled,
+          "legacy non-strict deletion disables only the chain that used the removed residential exit");
+      check(java.nio.file.Files.exists(active) && java.nio.file.Files.exists(unrelated)
+          && !java.nio.file.Files.exists(stale) && !java.nio.file.Files.exists(staleBackup)
+          && !java.nio.file.Files.exists(staleNew), "deletion clears stale runtime copies and preserves the active one");
+      java.nio.file.Path activeNew = active.resolveSibling("config.yaml.new");
+      java.nio.file.Files.write(activeNew, new byte[]{1});
+      RouteService.currentRuntimeConfig = active.toFile();
+      RouteService.onResidentialDeleted = ignored -> {};
+      RouteService.deleteStoppedRuntimeConfig(active.toFile());
+      check(!java.nio.file.Files.exists(active) && !java.nio.file.Files.exists(activeNew)
+          && RouteService.currentRuntimeConfig == null && RouteService.onResidentialDeleted == null,
+          "core stop cleanup removes the former active copy and its staging file");
+    } finally {
+      try (java.util.stream.Stream<java.nio.file.Path> paths = java.nio.file.Files.walk(root)) {
+        for (java.nio.file.Path file : paths.sorted(Comparator.reverseOrder()).toArray(java.nio.file.Path[]::new))
+          java.nio.file.Files.deleteIfExists(file);
+      }
+    }
+    System.out.println("PASS: strict residential deletion and stale runtime credential cleanup.");
+  }
+
+  private static ProfileConfig.Rendered renderResidential(String source, ProfileConfig.ChainConfig chain,
+      List<ResidentialProxy.Node> nodes, String mode, boolean guard) {
+    return ProfileConfig.renderProfile(source, false, false, "", Collections.emptyMap(), "",
+        Collections.emptySet(), mode, false, "", "", null, "", true, chain, "",
+        true, true, true, nodes, guard);
+  }
+
+  private static void checkResidentialRanking() {
+    List<String> offered = Arrays.asList("普通节点", "美国 ISP", "住宅 B", "香港中转", "住宅 A", "英国");
+    check(ChainAdvisor.sortForExit(offered, new HashSet<>(Arrays.asList("住宅 A", "住宅 B")))
+        .equals(Arrays.asList("住宅 B", "住宅 A", "美国 ISP", "英国", "普通节点", "香港中转")),
+        "residential identity ranks above role hints and keeps input order within each rank");
+    System.out.println("PASS: stable residential exit ranking.");
+  }
+
+  private static void checkResidentialDiagnostics() {
+    String previousDetail = RouteService.detail;
+    try {
+      RouteService.active = true;
+      RouteService.appliedResidentialCount = 2;
+      RouteService.appliedResidentialGuard = true;
+      RouteService.appliedStrictNoFallback = true;
+      RouteService.detail = "192.0.2.10 owner pass:word";
+      String report = RouteService.exportDiagnostics(null);
+      check(report.contains("住宅节点 2 · STUN 阻断 开启 · 防串 IP 开启")
+          && !report.contains("192.0.2.10") && !report.contains("owner") && !report.contains("pass:word"),
+          "residential diagnostics expose only count and applied switches");
+    } finally {
+      RouteService.active = false;
+      RouteService.appliedResidentialCount = 0;
+      RouteService.appliedResidentialGuard = false;
+      RouteService.appliedStrictNoFallback = false;
+      RouteService.detail = previousDetail;
+    }
+    System.out.println("PASS: redacted residential diagnostics.");
   }
 
   static void checkMigrationWrites() {
