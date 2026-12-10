@@ -1,0 +1,74 @@
+# Lunelle Route PC · Gemini 分流防截胡测试订阅
+#
+# 用途：验证渲染后的规则顺序——
+#   1. 订阅自带的 REJECT 规则必须保留且优先；
+#   2. Gemini 13 个精确域名必须插到「订阅其余规则」之前，
+#      因此下面的 DOMAIN-KEYWORD,google,Proxy 不能截胡 Gemini；
+#   3. 订阅自己的 googleapis.com / google.com 规则仍按订阅意愿命中 GoogleDefault；
+#   4. 末尾 MATCH 必须保留为 Fallback。
+# 安全：域名均为 example.invalid 或公共产品域名，节点为全零占位，不可真实连接。
+
+proxies:
+  - name: "US-01"
+    type: vmess
+    server: node-us.example.invalid
+    port: 443
+    uuid: "00000000-0000-4000-8000-000000000010"
+    alterId: 0
+    cipher: auto
+    tls: true
+    servername: cdn.example.invalid
+    network: ws
+    ws-opts:
+      path: "/gemini"
+      headers:
+        Host: edge.example.invalid
+
+  - name: "Fallback-01"
+    type: vmess
+    server: node-fallback.example.invalid
+    port: 443
+    uuid: "00000000-0000-4000-8000-000000000011"
+    alterId: 0
+    cipher: auto
+    tls: true
+    servername: fallback.example.invalid
+    network: ws
+    ws-opts:
+      path: "/fb"
+      headers:
+        Host: fallback.example.invalid
+
+proxy-groups:
+  - name: "GoogleDefault"
+    type: select
+    proxies:
+      - "US-01"
+      - "Fallback-01"
+
+  - name: "Proxy"
+    type: select
+    proxies:
+      - "US-01"
+      - "Fallback-01"
+
+  - name: "Fallback"
+    type: select
+    proxies:
+      - "Fallback-01"
+      - "US-01"
+
+rules:
+  # 订阅自带拦截：必须原样保留，且不能被后续规则覆盖
+  - DOMAIN,ads.example.invalid,REJECT
+  - DOMAIN-SUFFIX,tracker.example.invalid,REJECT-DROP
+
+  # 故意放在前面的宽泛规则：若 Gemini 精确规则被追加到末尾，这里会截胡
+  - DOMAIN-KEYWORD,google,Proxy
+
+  # 订阅自带的 Gemini 相关规则：应命中 GoogleDefault
+  - DOMAIN-SUFFIX,googleapis.com,GoogleDefault
+  - DOMAIN-SUFFIX,google.com,GoogleDefault
+
+  - DOMAIN-SUFFIX,example.invalid,DIRECT
+  - MATCH,Fallback

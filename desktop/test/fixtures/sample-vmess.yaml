@@ -1,0 +1,99 @@
+# Lunelle Route PC · VMess / WebSocket / TLS 保真测试订阅
+#
+# 用途：验证 renderRuntimeConfig 渲染时不改写订阅的 proxies / proxy-providers 子树。
+# 安全：所有域名均为 RFC 2606 保留的 example.invalid，UUID 为全零占位，不可用于真实连接。
+# 覆盖点：
+#   1. VMess + TLS + 自定义 SNI（servername）
+#   2. WebSocket path / Host / 自定义 headers / early-data
+#   3. YAML anchor + merge（<<）继承
+#   4. proxy-providers（http 远程提供者 + 健康检查）
+#   5. 混合 select / fallback 分组
+
+mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: info
+ipv6: false
+
+proxies:
+  # 基础节点：被下面两个节点通过 YAML merge 继承
+  - &vmess-base
+    name: "US-WS-01"
+    type: vmess
+    server: node-us.example.invalid
+    port: 443
+    uuid: "00000000-0000-4000-8000-000000000001"
+    alterId: 0
+    cipher: auto
+    udp: true
+    tls: true
+    servername: cdn.example.invalid
+    skip-cert-verify: false
+    client-fingerprint: chrome
+    network: ws
+    ws-opts:
+      path: "/ray"
+      headers:
+        Host: edge.example.invalid
+        X-Fixture-Token: "alpha"
+      max-early-data: 2048
+      early-data-header-name: Sec-WebSocket-Protocol
+
+  # 继承基础节点，仅覆盖 name / ws-opts（merge 语义）
+  - <<: *vmess-base
+    name: "US-WS-02"
+    ws-opts:
+      path: "/ray/backup"
+      headers:
+        Host: edge2.example.invalid
+        X-Fixture-Token: "beta"
+
+  # 独立节点：不同 SNI 与端口，用于验证多节点不被串改
+  - name: "JP-WS-01"
+    type: vmess
+    server: node-jp.example.invalid
+    port: 8443
+    uuid: "00000000-0000-4000-8000-000000000002"
+    alterId: 0
+    cipher: auto
+    udp: true
+    tls: true
+    servername: jp-edge.example.invalid
+    network: ws
+    ws-opts:
+      path: "/ws"
+      headers:
+        Host: jp-edge.example.invalid
+
+proxy-providers:
+  remote-lab:
+    type: http
+    url: "https://subscription.example.invalid/providers/lab.yaml"
+    interval: 3600
+    path: ./providers/lab.yaml
+    health-check:
+      enable: true
+      url: https://probe.example.invalid/generate_204
+      interval: 300
+
+proxy-groups:
+  - name: "Proxy"
+    type: select
+    proxies:
+      - "US-WS-01"
+      - "US-WS-02"
+      - "JP-WS-01"
+    use:
+      - remote-lab
+
+  - name: "Fallback"
+    type: fallback
+    proxies:
+      - "US-WS-01"
+      - "JP-WS-01"
+    url: https://probe.example.invalid/generate_204
+    interval: 300
+
+rules:
+  - DOMAIN-SUFFIX,example.invalid,DIRECT
+  - MATCH,Proxy

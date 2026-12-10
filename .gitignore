@@ -1,0 +1,10 @@
+node_modules/
+dist*/
+build/
+.cache/
+resources/core/
+*.apk
+*.exe
+*.p12
+*.jks
+*.keystore

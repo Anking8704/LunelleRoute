@@ -1,0 +1,57 @@
+{
+  "name": "lunelle-route-pc",
+  "productName": "Lunelle Route",
+  "version": "1.3.7",
+  "description": "Lunelle Route desktop proxy client powered by Mihomo with Aurora Fjord 2.0 UI",
+  "main": "electron/main.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "electron .",
+    "fetch-core": "node scripts/fetch-core.mjs",
+    "test": "node --test test/*.test.mjs",
+    "pack": "electron-builder --win dir",
+    "dist:portable": "electron-builder --win portable",
+    "verify": "node scripts/verify-pc.mjs",
+    "verify:release": "node scripts/verify-pc.mjs --release",
+    "release:portable": "npm test && npm run dist:portable && npm run verify:release"
+  },
+  "dependencies": {
+    "js-yaml": "^4.1.0"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "app.lunelle.route.desktop",
+    "productName": "Lunelle Route",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "src/**/*",
+      "LICENSE",
+      "licenses/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/core",
+        "to": "core",
+        "filter": ["**/*"]
+      }
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "LunelleRoute-PC-${version}-${arch}-portable.${ext}"
+    }
+  }
+}

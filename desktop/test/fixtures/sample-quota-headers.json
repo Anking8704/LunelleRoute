@@ -1,0 +1,83 @@
+{
+  "_doc": "Lunelle Route PC · subscription-userinfo 解析测试样本",
+  "_note": "所有数值均为字节；expire 为 Unix 秒。tone 映射：余量 >20% = good；(5%,20%] = warning；(0,5%] = bad；0 = bad；无头 = neutral。ratio = used / total。",
+  "_toneRule": {
+    "good": "remaining / total > 0.20",
+    "warning": "0.05 < remaining / total <= 0.20",
+    "bad": "remaining / total <= 0.05，含 remaining = 0",
+    "neutral": "无 subscription-userinfo 头或无法解析"
+  },
+  "_expireExampleIso": "2027-01-01T00:00:00.000Z",
+  "cases": [
+    {
+      "id": "normal",
+      "description": "正常余量：剩余 60%",
+      "header": "upload=10000000000; download=32949672960; total=107374182400; expire=1798761600",
+      "expected": {
+        "used": 42949672960,
+        "total": 107374182400,
+        "remaining": 64424509440,
+        "expire": 1798761600,
+        "ratio": 0.4,
+        "tone": "good",
+        "hasQuota": true
+      }
+    },
+    {
+      "id": "low",
+      "description": "余量较低：剩余 15%（<=20%，>5%）",
+      "header": "upload=1268055040; download=90000000000; total=107374182400; expire=1798761600",
+      "expected": {
+        "used": 91268055040,
+        "total": 107374182400,
+        "remaining": 16106127360,
+        "expire": 1798761600,
+        "ratio": 0.85,
+        "tone": "warning",
+        "hasQuota": true
+      }
+    },
+    {
+      "id": "near_exhausted",
+      "description": "即将用尽：剩余 5%（<=5%）",
+      "header": "upload=2005473280; download=100000000000; total=107374182400; expire=1798761600",
+      "expected": {
+        "used": 102005473280,
+        "total": 107374182400,
+        "remaining": 5368709120,
+        "expire": 1798761600,
+        "ratio": 0.95,
+        "tone": "bad",
+        "hasQuota": true
+      }
+    },
+    {
+      "id": "exhausted",
+      "description": "已用尽：剩余 0",
+      "header": "upload=7374182400; download=100000000000; total=107374182400; expire=1798761600",
+      "expected": {
+        "used": 107374182400,
+        "total": 107374182400,
+        "remaining": 0,
+        "expire": 1798761600,
+        "ratio": 1,
+        "tone": "bad",
+        "hasQuota": true
+      }
+    },
+    {
+      "id": "no_header",
+      "description": "无额度头：订阅响应未返回 subscription-userinfo",
+      "header": null,
+      "expected": {
+        "used": null,
+        "total": null,
+        "remaining": null,
+        "expire": null,
+        "ratio": null,
+        "tone": "neutral",
+        "hasQuota": false
+      }
+    }
+  ]
+}

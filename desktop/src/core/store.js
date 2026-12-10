@@ -1,0 +1,540 @@
+'use strict';
+
+const fs = require('node:fs');
+const http = require('node:http');
+const https = require('node:https');
+const { isIP } = require('node:net');
+const path = require('node:path');
+const tls = require('node:tls');
+const { createHash, randomUUID } = require('node:crypto');
+const { validateProfile, validateTarget, DEFAULT_DNS, TUN_STACKS } = require('./profileConfig');
+const { resolveHostViaDoh } = require('./dohBootstrap');
+const { DEFAULT_CHAIN, createChainGraph } = require('./chainProxy');
+const { AI_PRESETS, normalizeCustomDomains } = require('./aiPresets');
+
+const EXT_CHAIN_DEFAULTS = { ...DEFAULT_CHAIN, failover: true, aiPresets: ['gemini', 'antigravity'], customDomains: [] };
+const ALLOWED_PRESETS = new Set(Object.keys(AI_PRESETS));
+
+function sanitizePresets(value) {
+  if (!Array.isArray(value)) return ['gemini', 'antigravity'];
+  const valid = [...new Set(value.filter(k => typeof k === 'string' && ALLOWED_PRESETS.has(k)))];
+  return valid.length ? valid : ['gemini', 'antigravity'];
+}
+
+const MAX_BYTES = 8 * 1024 * 1024;
+const LONG_MAX = 9223372036854775807n;
+const DEFAULTS = { mode: 'rule', takeoverMode: 'system-proxy', systemProxy: true, tunMode: false, ipv6: false, blockQuic: true,
+  antigravityPreset: true,
+  tunStack: 'mixed', tcpConcurrent: true, unifiedDelay: true,
+  strictRoute: true, dnsHijack: true, privacyDns: false, privacyProvider: 'auto',
+  customDns: false, customDnsYaml: DEFAULT_DNS, themeMode: 'system', autoLaunch: false };
+const ENUMS = {
+  mode: ['rule', 'global', 'direct'],
+  takeoverMode: ['system-proxy', 'tun'],
+  tunStack: TUN_STACKS,
+  privacyProvider: ['auto', 'ali', 'cf'],
+  themeMode: ['system', 'light', 'dark'],
+};
+const LEGACY = new Set([
+  'ce083a720ecbc5879e5adfddb3b5f2b65d8bc7fe66b32b2273d0b601cbcb0c2f',
+  'e6c0ebccfec2091483ed44e7356f0fadc925dd415cb945288f1862af5e9a8be1',
+  '652b8f6085c11f4fd67489b3576a5ee51fa2eb56f9c04675672539f2d48c4c44'
+]);
+
+function amount(bytes) {
+  if (bytes === 0) return '0 GiB';
+  if (bytes < 2 ** 20) return (bytes / 1024).toFixed(1) + ' KiB';
+  if (bytes < 2 ** 30) return (bytes / 2 ** 20).toFixed(1) + ' MiB';
+  return (bytes / 2 ** 30).toFixed(2) + ' GiB';
+}
+
+function parseQuota(header) {
+  const values = new Map();
+  if (typeof header === 'string' && header.length <= 4096) {
+    for (const part of header.split(';')) {
+      const m = /^\s*(upload|download|total|expire)\s*=\s*\+?(\d+)\s*$/i.exec(part);
+      if (!m) continue;
+      const key = m[1].toLowerCase(), n = BigInt(m[2]);
+      if (n <= LONG_MAX && (key !== 'expire' || n <= 253402300799n)) values.set(key, n);
+    }
+  }
+  const sum = values.has('upload') && values.has('download') ? values.get('upload') + values.get('download') : -1n;
+  const capped = sum > LONG_MAX ? LONG_MAX : sum;
+  const limit = values.get('total') ?? -1n;
+  const left = limit > 0n && sum >= 0n ? (limit > capped ? limit - capped : 0n) : -1n;
+  const used = Number(capped), total = Number(limit), remaining = Number(left), expire = Number(values.get('expire') ?? -1n);
+  const ratio = left >= 0n ? Math.min(1, used / total) : null;
+  const tone = left < 0n ? 'neutral' : left <= limit / 20n ? 'bad' : left <= limit / 5n ? 'warning' : 'good';
+  let display = left < 0n ? '剩余额度未提供' : '剩余 ' + amount(remaining);
+  if (left === 0n) display += ' · 已用尽';
+  else if (tone === 'bad') display += ' · 即将用尽';
+  else if (tone === 'warning') display += ' · 余量较低';
+  const details = [];
+  if (used >= 0) details.push('已用 ' + amount(used));
+  if (total > 0) details.push('总量 ' + amount(total));
+  if (expire > 0) {
+    const date = new Date(expire * 1000);
+    details.push([date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, '0')).join('-') + ' 到期');
+  }
+  return { used: used < 0 ? null : used, total: total < 0 ? null : total,
+    remaining: remaining < 0 ? null : remaining, expire: expire < 0 ? null : expire,
+    ratio, tone, display, details: details.join('   ·   '), hasQuota: remaining >= 0 };
+}
+
+function nextName(profiles, id) {
+  const taken = new Set(profiles.filter(p => p.id !== id).map(p => p.name));
+  let name = '我的订阅';
+  for (let i = 2; taken.has(name); i++) name = '我的订阅 ' + i;
+  return name;
+}
+
+function httpsRequestWithLookup(target, { lookup, headers, signal }) {
+  return new Promise((resolve, reject) => {
+    const req = https.request({
+      protocol: 'https:',
+      hostname: target.hostname,
+      port: target.port ? Number(target.port) : 443,
+      path: target.pathname + target.search,
+      method: 'GET',
+      servername: isIP(target.hostname.replace(/^\[|\]$/g, '')) ? undefined : target.hostname,
+      rejectUnauthorized: true,
+      agent: false,
+      lookup,
+      headers,
+      signal,
+    }, resolve);
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+function httpsRequestViaProxy(target, { mixedPort, headers, signal }) {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    const authority = target.hostname + ':' + (target.port || '443');
+    const tunnel = http.request({
+      host: '127.0.0.1',
+      port: mixedPort,
+      method: 'CONNECT',
+      path: authority,
+      agent: false,
+      headers: { Host: authority },
+      signal,
+    });
+    tunnel.on('error', reject);
+    tunnel.once('connect', (res, socket, head) => {
+      if (res.statusCode !== 200) {
+        socket.destroy();
+        reject(Error('经代理连接订阅服务器失败（HTTP ' + res.statusCode + '）。'));
+        return;
+      }
+      if (head.length) socket.unshift(head);
+      const secure = tls.connect({
+        socket,
+        servername: isIP(target.hostname.replace(/^\[|\]$/g, '')) ? undefined : target.hostname,
+        rejectUnauthorized: true,
+        ALPNProtocols: ['http/1.1'],
+      });
+      secure.on('error', reject);
+      secure.once('secureConnect', () => {
+        const agent = new http.Agent({ keepAlive: false });
+        agent.createConnection = () => secure;
+        const req = http.request({
+          host: target.hostname,
+          path: target.pathname + target.search,
+          method: 'GET',
+          agent,
+          headers: { ...headers, Host: target.host, Connection: 'close' },
+          signal,
+        }, response => resolve(response));
+        req.on('error', reject);
+        req.end();
+      });
+    });
+    tunnel.end();
+  });
+}
+
+async function readStreamLimited(res) {
+  if (Number(res.headers['content-length']) > MAX_BYTES) {
+    res.destroy();
+    throw Error('配置超过 8 MiB。');
+  }
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of res) {
+    bytes += chunk.length;
+    if (bytes > MAX_BYTES) {
+      res.destroy();
+      throw Error('配置超过 8 MiB。');
+    }
+    chunks.push(chunk);
+  }
+  const rawHeader = res.headers['subscription-userinfo'];
+  const header = typeof rawHeader === 'string' ? rawHeader : Array.isArray(rawHeader) ? rawHeader[0] : '';
+  return { text: Buffer.concat(chunks, bytes).toString('utf8'), quotaHeader: header.length <= 4096 ? header : '' };
+}
+
+async function download(url, privacy = null) {
+  let target = new URL(url);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 40000);
+  const headers = { 'User-Agent': 'Clash.Meta/LunelleRoute-PC-1.3.1' };
+  const usePrivate = Boolean(privacy?.privacyDns);
+  try {
+    for (let i = 0; i <= 5; i++) {
+      if (target.protocol !== 'https:') throw Error('订阅地址需要使用 HTTPS。');
+      if (usePrivate) {
+        let res;
+        const bareHost = target.hostname.replace(/^\[|\]$/g, '');
+        if (privacy.mixedPort) {
+          res = await httpsRequestViaProxy(target, { mixedPort: privacy.mixedPort, headers, signal: controller.signal });
+        } else if (isIP(bareHost)) {
+          const family = isIP(bareHost);
+          res = await httpsRequestWithLookup(target, {
+            lookup: (_h, _o, cb) => cb(null, bareHost, family),
+            headers,
+            signal: controller.signal,
+          });
+        } else {
+          const resolved = await resolveHostViaDoh(bareHost, {
+            provider: privacy.privacyProvider || 'auto',
+            ipv6: Boolean(privacy.ipv6),
+            budgetMs: 4900,
+          });
+          res = await httpsRequestWithLookup(target, {
+            lookup: (_h, opts, cb) => {
+              if (typeof opts === 'function') opts(null, resolved.address, resolved.family);
+              else if (opts && opts.all) cb(null, [{ address: resolved.address, family: resolved.family }]);
+              else cb(null, resolved.address, resolved.family);
+            },
+            headers,
+            signal: controller.signal,
+          });
+        }
+        if (res.statusCode >= 300 && res.statusCode < 400) {
+          res.resume();
+          const location = res.headers.location;
+          if (!location) throw Error('订阅重定向缺少地址。');
+          target = new URL(location, target);
+          continue;
+        }
+        if (res.statusCode !== 200) {
+          res.resume();
+          throw Error('订阅服务器返回 HTTP ' + res.statusCode);
+        }
+        return await readStreamLimited(res);
+      }
+      const res = await fetch(target, { headers, redirect: 'manual', signal: controller.signal });
+      if (res.status >= 300 && res.status < 400) {
+        await res.body?.cancel();
+        const location = res.headers.get('location');
+        if (!location) throw Error('订阅重定向缺少地址。');
+        target = new URL(location, target);
+        continue;
+      }
+      if (res.status !== 200) throw Error('订阅服务器返回 HTTP ' + res.status);
+      const chunks = [];
+      let bytes = 0;
+      if (Number(res.headers.get('content-length')) > MAX_BYTES) throw Error('配置超过 8 MiB。');
+      for await (const chunk of res.body ?? []) {
+        bytes += chunk.length;
+        if (bytes > MAX_BYTES) throw Error('配置超过 8 MiB。');
+        chunks.push(chunk);
+      }
+      const header = res.headers.get('subscription-userinfo') ?? '';
+      return { text: Buffer.concat(chunks, bytes).toString('utf8'), quotaHeader: header.length <= 4096 ? header : '' };
+    }
+    throw Error('订阅重定向次数过多。');
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
+function write(file, text) {
+  fs.writeFileSync(file, text, { encoding: 'utf8', mode: 0o600, flush: true });
+}
+function atomic(file, text) {
+  write(file + '.tmp', text);
+  fs.renameSync(file + '.tmp', file);
+}
+
+function createStore(dataDir) {
+  const stateFile = path.join(dataDir, 'state.json');
+  const profilesDir = path.join(dataDir, 'profiles');
+  const journal = path.join(dataDir, 'profile-pending.json');
+  fs.mkdirSync(profilesDir, { recursive: true });
+
+  const UUID_RE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  function rawFile(id) {
+    if (typeof id !== 'string' || !UUID_RE.test(id)) throw Error('无效配置标识。');
+    return path.join(profilesDir, id, 'import.yaml');
+  }
+  function quarantine(file) {
+    if (!fs.existsSync(file)) return;
+    try {
+      fs.renameSync(file, file + '.corrupt-' + Date.now());
+    } catch {
+      try { fs.unlinkSync(file); } catch { /* ignore */ }
+    }
+  }
+  function isPlainObject(v) {
+    return v !== null && typeof v === 'object' && !Array.isArray(v);
+  }
+  // Publishing the journal commits both staged files. A restart finishes any pending renames.
+  function recover() {
+    if (!fs.existsSync(journal)) return;
+    let entry;
+    try {
+      entry = JSON.parse(fs.readFileSync(journal, 'utf8'));
+    } catch {
+      quarantine(journal);
+      return;
+    }
+    const id = entry?.id;
+    const operation = entry?.operation;
+    if (typeof id !== 'string' || !UUID_RE.test(id) || (operation !== 'import' && operation !== 'delete')) {
+      quarantine(journal);
+      return;
+    }
+    const file = rawFile(id);
+    if (operation === 'import' && fs.existsSync(file + '.tmp')) fs.renameSync(file + '.tmp', file);
+    if (fs.existsSync(stateFile + '.tmp')) {
+      let validTmp = false;
+      try {
+        JSON.parse(fs.readFileSync(stateFile + '.tmp', 'utf8'));
+        validTmp = true;
+      } catch {
+        quarantine(stateFile + '.tmp');
+      }
+      if (validTmp) fs.renameSync(stateFile + '.tmp', stateFile);
+    }
+    if (operation === 'delete') fs.rmSync(path.dirname(file), { recursive: true, force: true });
+    fs.unlinkSync(journal);
+  }
+  function recoverOrphanProfiles() {
+    const recovered = [];
+    try {
+      for (const dirent of fs.readdirSync(profilesDir, { withFileTypes: true })) {
+        if (!dirent.isDirectory() || !UUID_RE.test(dirent.name)) continue;
+        const yamlPath = path.join(profilesDir, dirent.name, 'import.yaml');
+        if (!fs.existsSync(yamlPath)) continue;
+        recovered.push({
+          id: dirent.name,
+          name: nextName(recovered, dirent.name),
+          url: '',
+          quotaHeader: '',
+          quotaTime: 0,
+        });
+      }
+    } catch { /* ignore */ }
+    return recovered;
+  }
+  function readDiskState() {
+    if (!fs.existsSync(stateFile)) return {};
+    try {
+      const parsed = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+      if (!isPlainObject(parsed)) throw Error('invalid state root');
+      if (parsed.profiles !== undefined && !Array.isArray(parsed.profiles)) throw Error('invalid profiles');
+      return parsed;
+    } catch {
+      quarantine(stateFile);
+      const profiles = recoverOrphanProfiles();
+      const restored = {
+        activeId: profiles[0]?.id ?? '',
+        profiles,
+        selections: {},
+        geminiTargets: {},
+        dnsTargets: {},
+        lastTestSummary: '',
+        settings: { ...DEFAULTS },
+      };
+      persist(restored);
+      return restored;
+    }
+  }
+  function getState() {
+    recover();
+    const disk = readDiskState();
+    const safeProfiles = (Array.isArray(disk.profiles) ? disk.profiles : [])
+      .filter(p => isPlainObject(p) && typeof p.id === 'string' && UUID_RE.test(p.id) && typeof p.name === 'string');
+    const safeSettings = { ...DEFAULTS };
+    if (isPlainObject(disk.settings)) {
+      for (const [k, v] of Object.entries(disk.settings)) {
+        if (!Object.hasOwn(DEFAULTS, k)) continue;
+        if (typeof v === typeof DEFAULTS[k] && (!ENUMS[k] || ENUMS[k].includes(v))) safeSettings[k] = v;
+      }
+      if (!Object.hasOwn(disk.settings, 'takeoverMode')) {
+        safeSettings.takeoverMode = safeSettings.tunMode ? 'tun' : 'system-proxy';
+      }
+    }
+    safeSettings.systemProxy = safeSettings.takeoverMode === 'system-proxy';
+    safeSettings.tunMode = safeSettings.takeoverMode === 'tun';
+    const activeId = typeof disk.activeId === 'string' && safeProfiles.some(p => p.id === disk.activeId)
+      ? disk.activeId : (safeProfiles[0]?.id ?? '');
+    const state = {
+      activeId,
+      profiles: safeProfiles,
+      selections: isPlainObject(disk.selections) ? disk.selections : {},
+      geminiTargets: isPlainObject(disk.geminiTargets) ? disk.geminiTargets : {},
+      dnsTargets: isPlainObject(disk.dnsTargets) ? disk.dnsTargets : {},
+      chainConfigs: Object.fromEntries(safeProfiles.map(({ id }) => {
+        const rawCfg = disk.chainConfigs?.[id] || {};
+        const config = { ...EXT_CHAIN_DEFAULTS, aiPresets: [...EXT_CHAIN_DEFAULTS.aiPresets], customDomains: [] };
+        for (const key of Object.keys(DEFAULT_CHAIN)) {
+          const value = rawCfg[key];
+          if (typeof value === typeof config[key] && (key !== 'scope' || ['gemini', 'all', 'select'].includes(value))) config[key] = value;
+        }
+        if (typeof rawCfg.failover === 'boolean') config.failover = rawCfg.failover;
+        if (Array.isArray(rawCfg.aiPresets)) config.aiPresets = sanitizePresets(rawCfg.aiPresets);
+        if (Array.isArray(rawCfg.customDomains)) config.customDomains = normalizeCustomDomains(rawCfg.customDomains).valid;
+        return [id, config];
+      })),
+      lastTestSummary: typeof disk.lastTestSummary === 'string' ? disk.lastTestSummary : '',
+      settings: safeSettings,
+    };
+    for (const p of state.profiles) p.quota = parseQuota(p.quotaHeader);
+    return state;
+  }
+  function persist(state) {
+    atomic(stateFile, JSON.stringify(state));
+    return state;
+  }
+  const initial = getState();
+  let migrate = !fs.existsSync(stateFile);
+  for (const p of initial.profiles) {
+    if (p.url && LEGACY.has(createHash('sha256').update(p.name.trim()).digest('hex'))) {
+      p.name = nextName(initial.profiles, p.id);
+      migrate = true;
+    }
+  }
+  if (migrate) persist(initial);
+
+  function find(state, id) {
+    const p = state.profiles.find(entry => entry.id === id);
+    if (!p) throw Error('配置不存在。');
+    return p;
+  }
+  function change(fn) {
+    const state = getState();
+    fn(state);
+    return persist(state);
+  }
+  function commitProfile(state, id, operation) {
+    write(stateFile + '.tmp', JSON.stringify(state));
+    atomic(journal, JSON.stringify({ id, operation }));
+    recover();
+    return state;
+  }
+  function save({ existingId, name = '', url = '', text, quotaHeader = '' }) {
+    validateProfile(text);
+    const state = getState();
+    const p = existingId ? find(state, existingId) : { id: randomUUID() };
+    const file = rawFile(p.id);
+    Object.assign(p, { name: name.trim() || nextName(state.profiles, p.id), url,
+      quotaHeader, quotaTime: url ? Date.now() : 0, quota: parseQuota(quotaHeader) });
+    if (!existingId) { state.profiles.push(p); state.activeId = p.id; }
+    state.chainConfigs[p.id] ??= { ...EXT_CHAIN_DEFAULTS, aiPresets: [...EXT_CHAIN_DEFAULTS.aiPresets], customDomains: [] };
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    write(file + '.tmp', text);
+    return commitProfile(state, p.id, 'import');
+  }
+  function setTarget(key, kind, id, target) {
+    return change(s => {
+      find(s, id);
+      const raw = fs.readFileSync(rawFile(id), 'utf8');
+      const validated = validateTarget(raw, kind, target);
+      s[key][id] = validated;
+    });
+  }
+  return {
+    getState, parseQuota,
+    saveSettings(patch) {
+      return change(s => {
+        for (const [key, value] of Object.entries(patch)) {
+          if (!Object.hasOwn(DEFAULTS, key)) continue;
+          if (typeof value !== typeof DEFAULTS[key] || (ENUMS[key] && !ENUMS[key].includes(value))) throw Error('无效设置。');
+          s.settings[key] = value;
+        }
+        if (Object.hasOwn(patch, 'takeoverMode')) {
+          s.settings.systemProxy = s.settings.takeoverMode === 'system-proxy';
+          s.settings.tunMode = s.settings.takeoverMode === 'tun';
+        } else if (Object.hasOwn(patch, 'tunMode')) {
+          s.settings.takeoverMode = patch.tunMode ? 'tun' : 'system-proxy';
+          s.settings.systemProxy = !patch.tunMode;
+          s.settings.tunMode = Boolean(patch.tunMode);
+        } else if (Object.hasOwn(patch, 'systemProxy')) {
+          s.settings.takeoverMode = patch.systemProxy ? 'system-proxy' : 'tun';
+          s.settings.systemProxy = Boolean(patch.systemProxy);
+          s.settings.tunMode = !patch.systemProxy;
+        }
+      });
+    },
+    importYaml: ({ existingId, name, text }) => save({ existingId, name, text }),
+    async importSubscription({ existingId, name, url, mixedPort = null }) {
+      const settings = getState().settings;
+      const result = await download(url, {
+        privacyDns: settings.privacyDns,
+        privacyProvider: settings.privacyProvider,
+        ipv6: settings.ipv6,
+        mixedPort: settings.privacyDns ? mixedPort : null,
+      });
+      return save({ existingId, name, url, ...result });
+    },
+    renameProfile: (id, name) => change(s => { find(s, id).name = name.trim() || nextName(s.profiles, id); }),
+    deleteProfile(id) {
+      const s = getState();
+      find(s, id);
+      s.profiles = s.profiles.filter(p => p.id !== id);
+      if (s.activeId === id) s.activeId = s.profiles[0]?.id ?? '';
+      for (const key of ['selections', 'geminiTargets', 'dnsTargets', 'chainConfigs']) delete s[key][id];
+      return commitProfile(s, id, 'delete');
+    },
+    setActiveProfile: id => change(s => { s.activeId = find(s, id).id; }),
+    setSelection: (id, group, node) => change(s => {
+      find(s, id);
+      s.selections[id] = { ...s.selections[id], [group]: node };
+    }),
+    setGeminiTarget: (id, target) => setTarget('geminiTargets', 'gemini', id, target),
+    setChainConfig: (id, patch) => change(s => {
+      find(s, id);
+      if (!isPlainObject(patch)) throw Error('无效的链式配置。');
+      const next = { ...EXT_CHAIN_DEFAULTS, ...(s.chainConfigs[id] || {}) };
+      for (const [key, value] of Object.entries(patch)) {
+        if (Object.hasOwn(DEFAULT_CHAIN, key)) {
+          if (typeof value !== typeof DEFAULT_CHAIN[key] ||
+            (key === 'scope' && !['gemini', 'all', 'select'].includes(value))) throw Error('无效的链式配置。');
+          next[key] = value;
+        } else if (key === 'failover') {
+          if (typeof value !== 'boolean') throw Error('无效的容灾设置。');
+          next.failover = value;
+        } else if (key === 'aiPresets') {
+          next.aiPresets = sanitizePresets(value);
+        } else if (key === 'customDomains') {
+          const cleaned = normalizeCustomDomains(value);
+          if (cleaned.invalid.length) throw Error('包含无效自定义域名：' + cleaned.invalid[0]);
+          next.customDomains = cleaned.valid;
+        }
+      }
+      if (next.enabled || patch.entry || patch.exit) {
+        const graph = createChainGraph(fs.readFileSync(rawFile(id), 'utf8'));
+        if (next.enabled || (next.entry && next.exit)) {
+          const analysis = graph.analyze(next);
+          if (!analysis.ok) throw Error(analysis.error);
+        } else {
+          const { entries, exits } = graph.catalog();
+          if ((next.entry && !entries.some(p => p.name === next.entry)) || (next.exit && !exits.some(p => p.name === next.exit))) {
+            throw Error('请选择有效的中转或落地节点。');
+          }
+        }
+      }
+      s.chainConfigs[id] = next;
+    }),
+    setDnsTarget: (id, target) => setTarget('dnsTargets', 'dns', id, target),
+    readRawProfile(id) { find(getState(), id); return fs.readFileSync(rawFile(id), 'utf8'); },
+    setLastTestSummary: summary => change(s => { s.lastTestSummary = summary; })
+  };
+}
+
+module.exports = { createStore, parseQuota };

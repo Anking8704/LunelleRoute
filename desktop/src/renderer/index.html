@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <title>Lunelle Route</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+    <div class="ambient-orb orb-3"></div>
+  </div>
+
+  <!-- Custom Frameless Desktop Titlebar -->
+  <header class="titlebar" id="titlebar">
+    <div class="titlebar-brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="20" height="20" fill="none">
+          <rect width="32" height="32" rx="9" fill="url(#lrGrad)"/>
+          <path d="M9.5 11.5H22.5M9.5 16.5H19.5M14.2 11.5L11.2 21.5" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <defs>
+            <linearGradient id="lrGrad" x1="2" y1="2" x2="30" y2="30" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#1E4DB7"/>
+              <stop offset="1" stop-color="#0EA5A4"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      </div>
+      <span class="brand-name">Lunelle Route</span>
+      <span class="brand-ver" id="appVersionBadge">v1.3.1</span>
+      <span class="title-status-chip tone-neutral" id="titleStatusChip">
+        <span class="dot"></span>
+        <span class="label">未连接</span>
+      </span>
+    </div>
+
+    <div class="titlebar-controls">
+      <button class="win-btn theme-quick-btn" id="quickThemeBtn" title="切换主题（跟随系统 / 浅昼 / 极夜）" aria-label="切换主题">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+        </svg>
+      </button>
+      <button class="win-btn" data-win="minimize" title="最小化" aria-label="最小化">
+        <svg viewBox="0 0 12 12" width="11" height="11"><path d="M2 6h8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+      </button>
+      <button class="win-btn" data-win="maximize" title="最大化 / 还原" aria-label="最大化或还原">
+        <svg viewBox="0 0 12 12" width="11" height="11"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+      </button>
+      <button class="win-btn win-close" data-win="close" title="关闭程序并自动断开代理" aria-label="关闭程序并断开代理">
+        <svg viewBox="0 0 12 12" width="11" height="11"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <!-- Left Frosted Navigation Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-profile-card" id="sidebarProfileBtn" role="button" tabindex="0" title="切换或管理订阅配置">
+        <div class="sidebar-profile-top">
+          <span class="sidebar-profile-kicker">当前配置</span>
+          <span class="sidebar-profile-chevron">›</span>
+        </div>
+        <div class="sidebar-profile-name" id="sidebarProfileName">未导入订阅</div>
+        <div class="sidebar-profile-quota" id="sidebarProfileQuota">点击导入 HTTPS 订阅或 YAML</div>
+      </div>
+
+      <nav class="nav-list" aria-label="主导航">
+        <button class="nav-item active" data-view="dashboard">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z"/>
+          </svg>
+          <span>概览</span>
+        </button>
+        <button class="nav-item" data-view="nodes">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/>
+            <path d="M8.2 7.2l2.6 8.3M15.8 7.2l-2.6 8.3M8.5 6h7"/>
+          </svg>
+          <span>节点与策略组</span>
+          <span class="nav-badge" id="navNodesCount" hidden>0</span>
+        </button>
+        <button class="nav-item" data-view="chain">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+          </svg>
+          <span>链式代理</span>
+          <span class="nav-badge nav-badge-teal" id="navChainBadge" hidden>已开</span>
+        </button>
+        <button class="nav-item" data-view="connections">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+          </svg>
+          <span>连接监控</span>
+          <span class="nav-badge" id="navConnsCount" hidden>0</span>
+        </button>
+        <button class="nav-item" data-view="profiles">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 6a2 2 0 0 1 2-2h4.5l2 2H18a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/>
+          </svg>
+          <span>订阅配置</span>
+          <span class="nav-badge" id="navProfilesCount">0</span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>
+          </svg>
+          <span>设置与诊断</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="env-card">
+          <div class="env-row">
+            <span class="env-label">内核状态</span>
+            <span class="env-pill tone-neutral" id="envCoreBadge">检测中</span>
+          </div>
+          <div class="env-row">
+            <span class="env-label">流量接管</span>
+            <span class="env-value" id="envTakeoverValue">系统代理</span>
+          </div>
+          <div class="env-row">
+            <span class="env-label">运行权限</span>
+            <span class="env-value" id="envElevationValue">标准权限</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main View Canvas -->
+    <main class="main-canvas">
+      <!-- ==================== VIEW 1: DASHBOARD ==================== -->
+      <section class="view active" id="view-dashboard" aria-label="概览">
+        <!-- Aurora Fjord Hero Card -->
+        <div class="hero-card" id="heroCard" data-state="stopped">
+          <div class="hero-bg" aria-hidden="true"></div>
+          <div class="hero-scrim" aria-hidden="true"></div>
+
+          <div class="hero-content">
+            <div class="hero-top">
+              <div class="hero-chips">
+                <span class="hero-chip" id="heroModeChip">
+                  <span class="dot"></span>
+                  <span id="heroTakeoverChipText">系统代理 · 未接管</span>
+                </span>
+                <span class="hero-chip" id="heroDnsChip">DNS: 系统解析</span>
+                <span class="hero-chip" id="heroQuicChip" hidden>QUIC 阻断</span>
+                <span class="hero-chip" id="heroChainChip" hidden>链式代理</span>
+              </div>
+
+              <div class="hero-top-actions">
+                <button class="hero-ghost-btn" id="heroReconnectBtn" hidden title="应用设置并重连">重新连接</button>
+              </div>
+            </div>
+
+            <div class="hero-main">
+              <div class="hero-left">
+                <h1 class="hero-title" id="heroTitle">代理未启动</h1>
+                <div class="hero-subline">
+                  <span class="hero-profile" id="heroProfileName">尚未选择订阅配置</span>
+                  <span class="hero-sep" id="heroQuotaSep" hidden>·</span>
+                  <span class="hero-quota" id="heroQuotaText"></span>
+                </div>
+                <div class="hero-error-inline" id="heroErrorBanner" hidden>
+                  <div class="hero-error-msg" id="heroErrorMsg"></div>
+                  <div class="hero-error-actions" id="heroErrorActions"></div>
+                </div>
+              </div>
+
+              <div class="hero-right">
+                <button class="power-orb" id="powerOrbBtn" aria-label="启动或断开代理">
+                  <span class="power-halo" aria-hidden="true"></span>
+                  <span class="power-ring" aria-hidden="true"></span>
+                  <span class="power-core">
+                    <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M12 2.5v9"/>
+                      <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
+                    </svg>
+                  </span>
+                </button>
+                <span class="power-caption" id="powerCaption">点击连接</span>
+              </div>
+            </div>
+
+            <div class="hero-bottom">
+              <div class="google-check-status">
+                <span class="status-pill tone-neutral" id="googleStatusBadge">待检测</span>
+                <div class="google-check-text">
+                  <div class="google-check-summary" id="googleSummary">网页连通性待检测</div>
+                  <div class="google-check-detail" id="googleDetail">启动代理后点击右侧按钮测试 Google HTTPS 连通性</div>
+                </div>
+              </div>
+              <div class="hero-bottom-actions">
+                <button class="hero-btn-secondary" id="googleLogsBtn">谷歌日志</button>
+                <button class="hero-btn-primary" id="checkGoogleBtn">检测网页</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Core Missing Alert Banner -->
+        <div class="alert-banner tone-warning" id="coreMissingBanner" hidden>
+          <div class="alert-body">
+            <strong>未检测到 Mihomo 内核二进制</strong>
+            <span>请运行 <code>node scripts/fetch-core.mjs</code> 拉取固定版 Mihomo v1.19.34 后再启动代理。</span>
+          </div>
+        </div>
+
+        <!-- Bento Grid -->
+        <div class="bento-grid">
+          <!-- Speed & Chart Card -->
+          <div class="glass-card speed-card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">实时网速</h2>
+                <p class="card-subtitle" id="speedNodeSubtitle">尚未连接节点</p>
+              </div>
+              <span class="session-total tabular-nums" id="sessionTotalText">本次 0 B</span>
+            </div>
+
+            <div class="speed-metrics">
+              <div class="speed-metric">
+                <span class="metric-tag down">↓ 下载</span>
+                <div class="metric-value down tabular-nums" id="downSpeedText">0 B/s</div>
+              </div>
+              <div class="speed-metric">
+                <span class="metric-tag up">↑ 上传</span>
+                <div class="metric-value up tabular-nums" id="upSpeedText">0 B/s</div>
+              </div>
+            </div>
+
+            <div class="chart-wrap">
+              <canvas id="speedCanvas" aria-label="实时网速折线图"></canvas>
+            </div>
+
+            <div class="card-footer">
+              <span class="footer-note" id="lastTestSummaryText">点击右侧对当前线路进行延迟或带宽测速</span>
+              <button class="btn btn-tonal" id="quickLineTestBtn">线路测试</button>
+            </div>
+          </div>
+
+          <!-- Right Column: Takeover Mode, Routing Mode & Gemini Routing -->
+          <div class="bento-stack">
+            <div class="glass-card mode-card">
+              <div class="card-header">
+                <h2 class="card-title">接管模式</h2>
+                <span class="status-pill tone-good" id="takeoverHintBadge">系统代理模式</span>
+              </div>
+
+              <div class="takeover-grid" id="dashboardTakeoverGrid" role="radiogroup" aria-label="接管模式">
+                <button class="takeover-card active" type="button" data-takeover="system-proxy" role="radio" aria-checked="true">
+                  <div class="takeover-card-top">
+                    <span class="takeover-title">系统代理</span>
+                    <span class="takeover-dot"></span>
+                  </div>
+                  <div class="takeover-desc">WinINET · 无需管理员，接管浏览器与常规应用</div>
+                </button>
+                <button class="takeover-card" type="button" data-takeover="tun" role="radio" aria-checked="false">
+                  <div class="takeover-card-top">
+                    <span class="takeover-title">虚拟网卡</span>
+                    <span class="inline-tag tone-warning" id="dashTunElevTag" hidden>需管理员</span>
+                    <span class="inline-tag tone-good" id="dashTunReadyTag" hidden>已提权</span>
+                  </div>
+                  <div class="takeover-desc">TUN 网卡 · 接管全系统 TCP/UDP 与终端游戏</div>
+                </button>
+              </div>
+
+              <div class="inline-notice tone-warning admin-prompt" id="dashTunAdminPrompt" hidden>
+                <span>虚拟网卡模式需要管理员权限运行。</span>
+                <button class="btn btn-primary btn-sm" id="dashRelaunchAdminBtn" type="button">以管理员身份重启</button>
+              </div>
+
+              <div class="mode-divider"></div>
+
+              <div class="card-header compact-header">
+                <h2 class="card-title">代理模式</h2>
+                <span class="status-pill tone-neutral" id="modeHintBadge">规则分流</span>
+              </div>
+
+              <div class="segmented" id="modeSegment" role="tablist" aria-label="代理模式">
+                <button class="seg-btn active" data-mode="rule" role="tab">规则</button>
+                <button class="seg-btn" data-mode="global" role="tab">全局</button>
+                <button class="seg-btn" data-mode="direct" role="tab">直连</button>
+              </div>
+
+              <div class="quick-link-row" id="quickGroupRow" role="button" tabindex="0">
+                <div class="quick-link-icon blue">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/>
+                    <path d="M8.2 7.2l2.6 8.3M15.8 7.2l-2.6 8.3M8.5 6h7"/>
+                  </svg>
+                </div>
+                <div class="quick-link-body">
+                  <div class="quick-link-title">规则策略组</div>
+                  <div class="quick-link-desc" id="quickGroupSummary">连接后可查看并切换节点</div>
+                </div>
+                <span class="quick-link-arrow">›</span>
+              </div>
+            </div>
+
+            <!-- Gemini & Antigravity Dedicated Routing Card -->
+            <div class="glass-card gemini-card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Gemini / 反重力 专属分流</h2>
+                  <p class="card-subtitle">覆盖 Gemini 13 域 + 反重力 IDE/CLI（含 language_server 进程与 cloudcode-pa，自动放行 127.0.0.1）</p>
+                </div>
+                <span class="status-pill tone-good" id="geminiQuicBadge">QUIC 阻断已开</span>
+              </div>
+
+              <div class="quick-link-row" id="geminiTargetRow" role="button" tabindex="0">
+                <div class="quick-link-icon teal">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z"/>
+                  </svg>
+                </div>
+                <div class="quick-link-body">
+                  <div class="quick-link-title">Gemini / 反重力 出口目标</div>
+                  <div class="quick-link-desc" id="geminiTargetValue">跟随主规则</div>
+                </div>
+                <span class="quick-link-arrow">修改 ›</span>
+              </div>
+
+              <div class="quick-link-row" id="copyProxyEnvRow" role="button" tabindex="0" style="margin-top:8px;">
+                <div class="quick-link-icon violet">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>
+                  </svg>
+                </div>
+                <div class="quick-link-body">
+                  <div class="quick-link-title">反重力 / 终端代理环境变量</div>
+                  <div class="quick-link-desc" id="antigravityEnvDesc">建议开虚拟网卡 (TUN) 自动接管后台进程；点此复制 PowerShell 代理变量</div>
+                </div>
+                <span class="quick-link-arrow">复制 ›</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 2: NODES & GROUPS ==================== -->
+      <section class="view" id="view-nodes" aria-label="节点与策略组">
+        <div class="view-header">
+          <div>
+            <h1 class="view-title">节点与策略组</h1>
+            <p class="view-subtitle">实时查看策略组出口，支持按可用性筛选、按延迟排序与单节点测速</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn btn-secondary" id="refreshGroupsBtn">刷新列表</button>
+            <button class="btn btn-primary" id="testAllDelaysBtn">测全部延迟</button>
+          </div>
+        </div>
+
+        <!-- Group Selector Strip -->
+        <div class="group-strip" id="groupStrip" aria-label="策略组列表"></div>
+
+        <!-- Search & Filter Bar -->
+        <div class="nodes-toolbar glass-card-compact">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
+            </svg>
+            <input type="text" id="nodeSearchInput" placeholder="搜索节点名称或协议类型..." autocomplete="off" />
+          </div>
+
+          <div class="filter-pills" id="nodeFilterPills">
+            <button class="pill-btn active" data-filter="all">全部</button>
+            <button class="pill-btn" data-filter="available">仅看可用</button>
+            <button class="pill-btn" data-filter="latency">按延迟排序</button>
+          </div>
+
+          <span class="toolbar-meta tabular-nums" id="nodesCountMeta">0 个节点</span>
+        </div>
+
+        <!-- Nodes Grid -->
+        <div class="nodes-grid" id="nodesGrid"></div>
+
+        <!-- Empty State -->
+        <div class="empty-state glass-card" id="nodesEmptyState" hidden>
+          <div class="empty-icon">🧭</div>
+          <h3 id="nodesEmptyTitle">尚未连接到代理内核</h3>
+          <p id="nodesEmptyDesc">请先在「概览」页启动代理，启动后即可在此切换策略组节点并批量测速。</p>
+          <button class="btn btn-primary" id="nodesGoConnectBtn">前往概览启动</button>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 2.5: CHAINED PROXY ==================== -->
+      <section class="view" id="view-chain" aria-label="链式代理">
+        <div class="view-header">
+          <div>
+            <h1 class="view-title">链式代理（中转加速 + 纯净落地）</h1>
+            <p class="view-subtitle">先走快线路「中转踏板」，再连到「纯净落地」——既保持低延迟，又能稳定解锁 Gemini / AI，小白三步即可用好</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn btn-secondary" id="testChainBtn">测当前链路延迟</button>
+            <button class="btn btn-primary" id="optimizeChainBtn">✨ 一键自动找最快中转</button>
+          </div>
+        </div>
+
+        <!-- Visual Pipeline Card with 3-Step Beginner Guide -->
+        <div class="glass-card chain-pipeline-card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">三步上手 · 转发路径一目了然</h2>
+              <div class="chain-steps" id="chainStepsBar">
+                <span class="chain-step" id="chainStep1"><span class="step-num">1</span> 选第 2 站「纯净落地」</span>
+                <span class="chain-step-sep">›</span>
+                <span class="chain-step" id="chainStep2"><span class="step-num">2</span> 选或自动挑「高速中转」</span>
+                <span class="chain-step-sep">›</span>
+                <span class="chain-step" id="chainStep3"><span class="step-num">3</span> 开启开关并应用</span>
+              </div>
+            </div>
+            <div class="chain-master-toggle">
+              <span class="status-pill tone-neutral" id="chainStatusPill">未启用</span>
+              <label class="switch" title="开启或关闭链式代理">
+                <input type="checkbox" id="optChainEnabled" />
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="chain-flow">
+            <div class="chain-hop static-hop">
+              <span class="hop-tag">起点</span>
+              <div class="hop-name">你的电脑</div>
+              <div class="hop-meta" id="chainLocalMeta">系统代理模式</div>
+            </div>
+
+            <div class="chain-arrow">
+              <span class="arrow-pill tone-neutral tabular-nums" id="chainHop1Pill">第1站 --</span>
+              <div class="arrow-line"></div>
+            </div>
+
+            <button class="chain-hop interactive-hop" type="button" id="chainEntryBtn">
+              <span class="hop-tag">第 1 站 · 高速中转（负责快）</span>
+              <div class="hop-name" id="chainEntryName">点击选快节点，或点右上自动挑</div>
+              <div class="hop-meta" id="chainEntryMeta">建议选香港 / 新加坡 / 日本等低延迟线路</div>
+            </button>
+
+            <div class="chain-arrow">
+              <span class="arrow-pill tone-neutral tabular-nums" id="chainOverheadPill">额外损耗 --</span>
+              <div class="arrow-line"></div>
+            </div>
+
+            <button class="chain-hop interactive-hop" type="button" id="chainExitBtn">
+              <span class="hop-tag">第 2 站 · 纯净落地（负责稳）</span>
+              <div class="hop-name" id="chainExitName">点击选择目标落地节点</div>
+              <div class="hop-meta" id="chainExitMeta">建议选美国 / 住宅 / 可稳定用 Gemini 的节点</div>
+            </button>
+
+            <div class="chain-arrow">
+              <span class="arrow-pill tone-neutral tabular-nums" id="chainTotalPill">总延迟 --</span>
+              <div class="arrow-line"></div>
+            </div>
+
+            <div class="chain-hop static-hop">
+              <span class="hop-tag">生效范围</span>
+              <div class="hop-name" id="chainScopeTargetName">仅 Gemini / AI</div>
+              <div class="hop-meta" id="chainScopeTargetMeta">日常网页零额外延迟</div>
+            </div>
+          </div>
+
+          <div class="inline-notice tone-warning" id="chainWarningsBox" hidden></div>
+        </div>
+
+        <!-- Balanced 2-Column Chain Grid -->
+        <div class="chain-grid">
+          <!-- Left: Beginner Scene Presets & Smart Low-Latency Optimization -->
+          <div class="glass-card settings-card">
+            <h2 class="card-title">选择使用场景（按需一键套用）</h2>
+
+            <div class="setting-subblock takeover-settings-block">
+              <div class="scene-list" id="chainScopeSegment" role="radiogroup" aria-label="链式代理使用场景">
+                <button class="scene-card active" type="button" data-scope="gemini" role="radio" aria-checked="true">
+                  <div class="scene-top">
+                    <span class="scene-title">✨ 仅用于 Gemini / AI（推荐新手）</span>
+                    <span class="inline-tag tone-good">日常零掉速</span>
+                  </div>
+                  <div class="scene-desc">只有 Gemini 等 13 个 AI 核心域名走链式纯净落地，平时刷网页看视频依然走最快单跳。</div>
+                </button>
+                <button class="scene-card" type="button" data-scope="all" role="radio" aria-checked="false">
+                  <div class="scene-top">
+                    <span class="scene-title">🛡️ 全部海外流量都走链式</span>
+                    <span class="inline-tag tone-neutral">国内仍直连</span>
+                  </div>
+                  <div class="scene-desc">所有海外网站统一经「高速中转 → 纯净落地」访问，国内网站继续直连不绕远路。</div>
+                </button>
+                <button class="scene-card" type="button" data-scope="select" role="radio" aria-checked="false">
+                  <div class="scene-top">
+                    <span class="scene-title">🎛️ 仅加入节点列表（进阶自选）</span>
+                    <span class="inline-tag tone-neutral">手动分配</span>
+                  </div>
+                  <div class="scene-desc">把合成好的链式线路放到策略组里，按需要在「节点与策略组」页面随时切换。</div>
+                </button>
+              </div>
+              <p class="field-hint" id="chainScopeHint" hidden></p>
+
+              <div class="ai-presets-box" id="chainAiPresetsBox">
+                <div class="subblock-label">AI 与反重力走链式（勾选即生效，含 Antigravity IDE / language_server 进程）</div>
+                <div class="ai-chips" id="chainAiChips">
+                  <button class="ai-chip active" type="button" data-preset="gemini">✓ Gemini</button>
+                  <button class="ai-chip active" type="button" data-preset="antigravity">✓ 反重力 Antigravity</button>
+                  <button class="ai-chip" type="button" data-preset="chatgpt">ChatGPT</button>
+                  <button class="ai-chip" type="button" data-preset="claude">Claude</button>
+                </div>
+                <input type="text" class="text-input compact-input" id="chainCustomDomainsInput" placeholder="自定义走链式域名（选填，逗号分隔，如 perplexity.ai, paypal.com）" autocomplete="off" />
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-name">
+                  智能防卡顿优化（自动降延迟）
+                  <span class="inline-tag tone-good">推荐开启</span>
+                </div>
+                <div class="setting-desc">内核直连双跳不经本地二次转发，并自动避免双层协议重复封装导致的尾延迟与卡顿</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="optChainOptimizeMux" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-name">
+                  自动容灾回退（落地异常不断网）
+                  <span class="inline-tag tone-good">更稳</span>
+                </div>
+                <div class="setting-desc">纯净落地偶发波动或掉线时自动切回备用线路，恢复后再自动切回链式落地</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="optChainFailover" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="card-bottom-strip" id="chainOptimizationFooter">
+              <div class="strip-row">
+                <span class="strip-label">小白搭配秘籍</span>
+                <strong class="strip-value">近中转 + 纯落地 = 又快又稳</strong>
+              </div>
+              <div class="strip-note">不会挑中转？先选好第 2 站「纯净落地」，直接点右上角「✨ 一键自动找最快中转」，软件会自动帮你测出延迟最低的组合！</div>
+            </div>
+          </div>
+
+          <!-- Right: Live Benchmark & Best Entry Leaderboard -->
+          <div class="glass-card settings-card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">速度实测与智能推荐中转</h2>
+                <p class="card-subtitle" id="chainBenchSubtitle">自动对比单跳延迟、链式总延迟和额外损耗，帮你挑出最快组合</p>
+              </div>
+              <span class="status-pill tone-neutral" id="chainBenchStatus">待测</span>
+            </div>
+
+            <div class="chain-kpi-row" id="chainKpiRow">
+              <div class="diag-kv"><span>第 1 站中转延迟</span><strong class="tabular-nums" id="chainKpiEntry">--</strong></div>
+              <div class="diag-kv"><span>链式总延迟</span><strong class="tabular-nums" id="chainKpiTotal">--</strong></div>
+              <div class="diag-kv"><span>额外延迟损耗</span><strong class="tabular-nums" id="chainKpiOverhead">--</strong></div>
+              <div class="diag-kv"><span>直连落地对照</span><strong class="tabular-nums" id="chainKpiDirect">--</strong></div>
+            </div>
+
+            <div class="chain-rank-list" id="chainRankList">
+              <div class="chain-rank-empty">先选好第 2 站「纯净落地」，再点击「✨ 一键自动找最快中转」，系统会并发实测多条低延迟入口并自动选中最快的一条。</div>
+            </div>
+
+            <div class="diag-actions" id="chainApplyFooter">
+              <button class="btn btn-secondary" id="chainSwapBtn" type="button">互换第 1 / 2 站</button>
+              <button class="btn btn-primary" id="chainApplyReconnectBtn" type="button">保存并应用</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 2.8: LIVE CONNECTIONS ==================== -->
+      <section class="view" id="view-connections" aria-label="连接监控">
+        <div class="view-header">
+          <div>
+            <h1 class="view-title">实时连接监控</h1>
+            <p class="view-subtitle">实时查看每个应用和网站命中的分流规则与实际出口，一眼确认 Gemini / AI 是否走链式纯净落地</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn btn-secondary" id="refreshConnsBtn" type="button">立即刷新</button>
+            <button class="btn btn-danger" id="closeAllConnsBtn" type="button">断开全部连接</button>
+          </div>
+        </div>
+
+        <div class="conn-kpi-grid">
+          <div class="glass-card-compact conn-kpi">
+            <span>活跃连接</span>
+            <strong class="tabular-nums" id="connKpiActive">0</strong>
+          </div>
+          <div class="glass-card-compact conn-kpi">
+            <span>走链式出口</span>
+            <strong class="tabular-nums tone-text-teal" id="connKpiChained">0</strong>
+          </div>
+          <div class="glass-card-compact conn-kpi">
+            <span>AI 站点连接</span>
+            <strong class="tabular-nums tone-text-violet" id="connKpiAi">0</strong>
+          </div>
+          <div class="glass-card-compact conn-kpi">
+            <span>会话总流量</span>
+            <strong class="tabular-nums" id="connKpiTraffic">0 B</strong>
+          </div>
+        </div>
+
+        <div class="nodes-toolbar glass-card-compact" id="connsToolbar">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
+            </svg>
+            <input type="text" id="connSearchInput" placeholder="搜索域名、进程名、规则或节点..." autocomplete="off" />
+          </div>
+
+          <div class="filter-pills" id="connFilterPills">
+            <button class="pill-btn active" data-conn-filter="all">全部</button>
+            <button class="pill-btn" data-conn-filter="chained">链式出口</button>
+            <button class="pill-btn" data-conn-filter="ai">AI 站点</button>
+            <button class="pill-btn" data-conn-filter="direct">直连</button>
+          </div>
+
+          <span class="toolbar-meta tabular-nums" id="connsCountMeta">0 条连接</span>
+        </div>
+
+        <div class="conn-list" id="connList"></div>
+
+        <div class="empty-state glass-card" id="connsEmptyState" hidden>
+          <div class="empty-icon">📡</div>
+          <h3 id="connsEmptyTitle">尚未启动代理</h3>
+          <p id="connsEmptyDesc">启动代理后，这里会实时展示当前所有活跃连接、命中规则与实际走哪条节点。</p>
+          <button class="btn btn-primary" id="connsGoConnectBtn" type="button">前往概览启动</button>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 3: PROFILES ==================== -->
+      <section class="view" id="view-profiles" aria-label="订阅配置">
+        <div class="view-header">
+          <div>
+            <h1 class="view-title">订阅配置</h1>
+            <p class="view-subtitle">支持标准 Clash / Mihomo HTTPS 订阅与本地 YAML 配置，自动解析剩余流量与到期时间</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn btn-secondary" id="importYamlBtn">导入本地 YAML</button>
+            <button class="btn btn-primary" id="importSubBtn">导入 HTTPS 订阅</button>
+          </div>
+        </div>
+
+        <div class="profiles-list" id="profilesList"></div>
+
+        <div class="empty-state glass-card" id="profilesEmptyState" hidden>
+          <div class="empty-icon">📦</div>
+          <h3>还没有订阅配置</h3>
+          <p>导入一条 HTTPS 订阅链接或本地 YAML 配置文件即可开始使用。默认配置名称为「我的订阅」。</p>
+          <div class="empty-actions">
+            <button class="btn btn-primary" id="emptyImportSubBtn">导入 HTTPS 订阅</button>
+            <button class="btn btn-secondary" id="emptyImportYamlBtn">导入本地 YAML</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 4: SETTINGS & DIAGNOSTICS ==================== -->
+      <section class="view" id="view-settings" aria-label="设置与诊断">
+        <div class="view-header">
+          <div>
+            <h1 class="view-title">设置与诊断</h1>
+            <p class="view-subtitle">网络接管、隐私 DNS 引导与外观设置。修改核心网络选项后点击重连即可生效</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn btn-secondary" id="settingsReconnectBtn" hidden>应用并重连</button>
+            <button class="btn btn-primary" id="copyDiagnosticsBtn">复制脱敏诊断报告</button>
+          </div>
+        </div>
+
+        <div class="settings-grid">
+          <!-- Card 1: Takeover & Routing -->
+          <div class="glass-card settings-card">
+            <h2 class="card-title">流量接管与路由</h2>
+
+            <div class="setting-subblock takeover-settings-block">
+              <div class="subblock-label">接管模式（互斥二选一）</div>
+              <div class="takeover-grid" id="settingsTakeoverGrid" role="radiogroup" aria-label="接管模式设置">
+                <button class="takeover-card active" type="button" data-takeover="system-proxy" role="radio" aria-checked="true">
+                  <div class="takeover-card-top">
+                    <span class="takeover-title">系统代理模式</span>
+                    <span class="takeover-dot"></span>
+                  </div>
+                  <div class="takeover-desc">配置 Windows WinINET 系统代理；断开或退出时自动恢复原快照</div>
+                </button>
+                <button class="takeover-card" type="button" data-takeover="tun" role="radio" aria-checked="false">
+                  <div class="takeover-card-top">
+                    <span class="takeover-title">虚拟网卡模式 (TUN)</span>
+                    <span class="inline-tag tone-warning" id="tunElevTag" hidden>需管理员</span>
+                    <span class="inline-tag tone-good" id="tunReadyTag" hidden>权限就绪</span>
+                  </div>
+                  <div class="takeover-desc">创建 gVisor 虚拟网卡接管全系统 TCP/UDP（自动关闭系统代理）</div>
+                </button>
+              </div>
+              <div class="inline-notice tone-warning admin-prompt" id="settingsTunAdminPrompt" hidden>
+                <span>当前为标准权限，启用虚拟网卡模式需提权重启。</span>
+                <button class="btn btn-primary btn-sm" id="settingsRelaunchAdminBtn" type="button">以管理员身份重启</button>
+              </div>
+            </div>
+
+            <div class="setting-subblock" id="tunStackBlock">
+              <div class="subblock-label">
+                TUN 协议栈（虚拟网卡模式生效）
+                <span class="inline-tag tone-neutral" id="tunStackOnlyTag" hidden>仅虚拟网卡模式生效</span>
+              </div>
+              <div class="segmented compact" id="tunStackSegment">
+                <button class="seg-btn active" data-stack="mixed">Mixed 极速</button>
+                <button class="seg-btn" data-stack="gvisor">gVisor 兼容</button>
+                <button class="seg-btn" data-stack="system">System 原生</button>
+              </div>
+              <p class="field-hint">推荐 Mixed：TCP 走系统原生栈极速低延迟，UDP 走 gVisor 稳定防断流。</p>
+            </div>
+
+            <div class="setting-row" id="strictRouteRow">
+              <div class="setting-info">
+                <div class="setting-name">
+                  严格路由（Strict Route）
+                  <span class="inline-tag tone-neutral" id="strictRouteTunOnlyTag" hidden>仅虚拟网卡模式生效</span>
+                </div>
+                <div class="setting-desc">虚拟网卡模式下接管默认路由并阻止 DNS/旁路泄漏</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="optStrictRoute" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-name">
+                  TCP 并发竞速建连
+                  <span class="inline-tag tone-good">低延迟</span>
+                </div>
+                <div class="setting-desc">同时竞速目标域名的多个解析 IP，显著降低首包等待时间</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="optTcpConcurrent" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-name">统一真实延迟测速</div>
+                <div class="setting-desc">消除额外握手偏差，让节点与链式延迟测速更贴近真实网页体感</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="optUnifiedDelay" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-name">启用 IPv6</div>
+                <div class="setting-desc">默认关闭以防止本机 IPv6 泄漏导致 AI 服务与海外网站误判归属地</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="optIpv6" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-name">
+                  反重力（Antigravity）联动分流
+                  <span class="inline-tag tone-good">推荐</span>
+                </div>
+                <div class="setting-desc">指定 Gemini 出口时同步接管 Antigravity.exe、language_server_windows_x64.exe、agy.exe 及 cloudcode-pa 全部域名（自动放行 127.0.0.1 本地回环）</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="optAntigravityPreset" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-name">
+                  阻断 QUIC（UDP 443）
+                  <span class="inline-tag tone-good">推荐</span>
+                </div>
+                <div class="setting-desc">强制浏览器、反重力与 Google/Gemini 经可靠 TCP TLS / HTTP2 建连，显著降低断流与卡加载</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="optBlockQuic" />
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Card 2: DNS & Privacy DNS -->
+          <div class="glass-card settings-card">
+            <h2 class="card-title">DNS 与隐私解析</h2>
+
+            <div class="setting-row" id="dnsHijackRow">
+              <div class="setting-info">
+                <div class="setting-name">
+                  DNS 劫持（TUN 53 端口）
+                  <span class="inline-tag tone-neutral" id="dnsHijackTunOnlyTag" hidden>仅虚拟网卡模式生效</span>
+                </div>
+                <div class="setting-desc">将进入虚拟网卡的 TCP / UDP 53 查询交由内置解析器处理</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="optDnsHijack" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-name">隐私 DNS（DoH 加密引导）</div>
+                <div class="setting-desc">通过数字 IP 的 HTTPS DoH 加密解析，失败时明确提示并保持隐私边界，绝不静默回退明文 DNS</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="optPrivacyDns" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="setting-subblock" id="privacyProviderBlock">
+              <div class="subblock-label">DoH 服务商策略</div>
+              <div class="segmented compact" id="privacyProviderSegment">
+                <button class="seg-btn active" data-provider="auto">自动优选</button>
+                <button class="seg-btn" data-provider="ali">阿里公共 DNS</button>
+                <button class="seg-btn" data-provider="cf">Cloudflare</button>
+              </div>
+
+              <div class="inline-notice tone-warning" id="cfChinaWarning" hidden>
+                <strong>国内网络提示：</strong>部分运营商 5G/宽带直连 Cloudflare (1.1.1.1) DoH 可能超时或被重置。如遇上游域名解析失败，建议切换「自动优选」或「阿里公共 DNS」。
+              </div>
+
+              <div class="setting-row compact-row clickable-row" id="dnsTargetRow" role="button" tabindex="0">
+                <div class="setting-info">
+                  <div class="setting-name">隐私 DNS 出口</div>
+                  <div class="setting-desc" id="dnsTargetValue">加密直连</div>
+                </div>
+                <span class="quick-link-arrow">修改 ›</span>
+              </div>
+            </div>
+
+            <div class="setting-row" id="customDnsRow">
+              <div class="setting-info">
+                <div class="setting-name">
+                  自定义 DNS 覆写
+                  <span class="inline-tag tone-neutral" id="customDnsPausedTag" hidden>隐私 DNS 期间已暂停</span>
+                </div>
+                <div class="setting-desc" id="customDnsDesc">使用自定义 Mihomo DNS YAML 覆盖订阅默认 DNS 配置</div>
+              </div>
+              <div class="setting-controls-inline">
+                <button class="btn btn-tonal btn-sm" id="editDnsYamlBtn">编辑 YAML</button>
+                <label class="switch">
+                  <input type="checkbox" id="optCustomDns" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="card-bottom-strip" id="dnsSummaryFooter">
+              <div class="strip-row">
+                <span class="strip-label">当前解析通道</span>
+                <strong class="strip-value" id="dnsSummaryMode">系统 / 订阅默认 DNS</strong>
+              </div>
+              <div class="strip-note" id="dnsSummaryNote">开启隐私 DNS 后将通过数字 IP 的 HTTPS DoH 加密引导，失败时保持阻断绝不回退明文。</div>
+            </div>
+          </div>
+
+          <!-- Card 3: Appearance & Desktop -->
+          <div class="glass-card settings-card">
+            <h2 class="card-title">外观与桌面体验</h2>
+            <p class="card-subtitle">Aurora Fjord 2.0 极光峡湾磨砂视觉语言，支持系统自适应、浅昼与极夜模式</p>
+
+            <div class="theme-cards" id="themeModeCards">
+              <button class="theme-option active" data-theme-mode="system">
+                <span class="theme-swatch swatch-system"></span>
+                <span class="theme-name">跟随系统</span>
+              </button>
+              <button class="theme-option" data-theme-mode="light">
+                <span class="theme-swatch swatch-light"></span>
+                <span class="theme-name">极光浅昼</span>
+              </button>
+              <button class="theme-option" data-theme-mode="dark">
+                <span class="theme-swatch swatch-dark"></span>
+                <span class="theme-name">极夜峡湾</span>
+              </button>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-name">开机自启（静默最小化到托盘）</div>
+                <div class="setting-desc">登录 Windows 后自动在系统托盘就绪，不弹窗打扰</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="optAutoLaunch" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="card-bottom-strip" id="appearanceFooter">
+              <div class="strip-row">
+                <span class="strip-label">自动提权、退出断开与休眠自愈</span>
+                <strong class="strip-value">已默认开启</strong>
+              </div>
+              <div class="strip-note">启动时自动申请管理员权限以即开即用虚拟网卡；点击关闭按钮立即断开代理并恢复系统代理快照；休眠唤醒后自动巡检自愈。</div>
+            </div>
+          </div>
+
+          <!-- Card 4: Diagnostics -->
+          <div class="glass-card settings-card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">运行状态与脱敏诊断</h2>
+                <p class="card-subtitle">诊断报告自动剔除订阅链接、节点域名/IP、UUID 与密码，可安全用于排障反馈</p>
+              </div>
+            </div>
+
+            <div class="diag-kv-grid" id="diagKvGrid">
+              <div class="diag-kv"><span>版本</span><strong id="diagVersion">-</strong></div>
+              <div class="diag-kv"><span>运行平台</span><strong id="diagPlatform">-</strong></div>
+              <div class="diag-kv"><span>混合代理端口</span><strong class="tabular-nums" id="diagMixedPort">-</strong></div>
+              <div class="diag-kv"><span>当前 DoH 状态</span><strong id="diagDohState">-</strong></div>
+            </div>
+
+            <div class="diag-actions">
+              <button class="btn btn-secondary" id="previewDiagnosticsBtn">预览诊断报告</button>
+              <button class="btn btn-primary" id="copyDiagnosticsBtn2">一键复制报告</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== MODALS ==================== -->
+  <div class="modal-backdrop" id="modalBackdrop" hidden>
+    <!-- 1. Import Subscription Modal -->
+    <div class="modal-card" id="modalImportSub" hidden role="dialog" aria-modal="true" aria-labelledby="modalImportSubTitle">
+      <div class="modal-header">
+        <h3 id="modalImportSubTitle">导入 HTTPS 订阅</h3>
+        <button class="icon-close" data-close-modal aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-label" for="subNameInput">配置名称（可选）</label>
+        <input type="text" class="text-input" id="subNameInput" placeholder="留空默认：我的订阅" maxlength="48" />
+
+        <label class="field-label" for="subUrlInput">HTTPS 订阅链接</label>
+        <input type="url" class="text-input" id="subUrlInput" placeholder="https://example.com/subscribe?..." autocomplete="off" />
+        <p class="field-hint">仅支持 HTTPS 协议，自动验证 Clash/Mihomo 配置并读取剩余流量头。</p>
+        <div class="form-error" id="subFormError" hidden></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal>取消</button>
+        <button class="btn btn-primary" id="confirmImportSubBtn">导入并校验</button>
+      </div>
+    </div>
+
+    <!-- 2. Line Test Modal (3 Action Cards) -->
+    <div class="modal-card modal-wide" id="modalLineTest" hidden role="dialog" aria-modal="true" aria-labelledby="modalLineTestTitle">
+      <div class="modal-header">
+        <div>
+          <h3 id="modalLineTestTitle">线路测试</h3>
+          <p class="modal-sub" id="lineTestTargetText">当前目标</p>
+        </div>
+        <button class="icon-close" data-close-modal aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="test-cards-grid">
+          <button class="test-action-card" data-test-mode="latency">
+            <span class="test-card-icon blue">⚡</span>
+            <span class="test-card-title">快速测延迟</span>
+            <span class="test-card-desc">连续 3 次 HTTPS 探针取中位数延迟</span>
+          </button>
+          <button class="test-action-card" data-test-mode="bandwidth">
+            <span class="test-card-icon violet">🚀</span>
+            <span class="test-card-title">延迟与带宽测速</span>
+            <span class="test-card-desc">Cloudflare 4 MiB 下行 / 2 MiB 上行吞吐</span>
+          </button>
+          <button class="test-action-card" data-test-mode="google">
+            <span class="test-card-icon teal">🌐</span>
+            <span class="test-card-title">同址对测 Google</span>
+            <span class="test-card-desc">验证 Google HTTPS 握手与真实网页可达性</span>
+          </button>
+        </div>
+
+        <div class="test-result-panel" id="lineTestResultPanel">
+          <div class="test-result-header">
+            <span class="status-pill tone-neutral" id="lineTestStatusPill">就绪</span>
+            <span class="test-progress-text" id="lineTestProgressText">选择上方任一测试项开始</span>
+          </div>
+          <div class="test-result-metrics" id="lineTestMetrics" hidden></div>
+          <pre class="test-result-log" id="lineTestDetail" hidden></pre>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal>关闭</button>
+      </div>
+    </div>
+
+    <!-- 3. Target Picker Modal (Gemini / DNS) -->
+    <div class="modal-card" id="modalTargetPicker" hidden role="dialog" aria-modal="true" aria-labelledby="modalTargetTitle">
+      <div class="modal-header">
+        <div>
+          <h3 id="modalTargetTitle">选择目标</h3>
+          <p class="modal-sub" id="modalTargetSub"></p>
+        </div>
+        <button class="icon-close" data-close-modal aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <input type="text" class="text-input" id="targetSearchInput" placeholder="搜索策略组或节点..." autocomplete="off" />
+        <div class="picker-list" id="targetPickerList"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal>取消</button>
+      </div>
+    </div>
+
+    <!-- 4. DNS YAML Editor Modal -->
+    <div class="modal-card modal-wide" id="modalDnsYaml" hidden role="dialog" aria-modal="true" aria-labelledby="modalDnsYamlTitle">
+      <div class="modal-header">
+        <div>
+          <h3 id="modalDnsYamlTitle">自定义 DNS 覆写 YAML</h3>
+          <p class="modal-sub">必须包含非空的 nameserver 列表；开启隐私 DNS 时会自动暂停此覆写</p>
+        </div>
+        <button class="icon-close" data-close-modal aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <textarea class="code-textarea" id="dnsYamlTextarea" spellcheck="false" rows="13"></textarea>
+        <div class="form-error" id="dnsYamlError" hidden></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="resetDnsYamlBtn">恢复默认</button>
+        <div class="footer-spacer"></div>
+        <button class="btn btn-secondary" data-close-modal>取消</button>
+        <button class="btn btn-primary" id="saveDnsYamlBtn">校验并保存</button>
+      </div>
+    </div>
+
+    <!-- 5. Text Viewer Modal (Google Logs / Redacted Diagnostics) -->
+    <div class="modal-card modal-wide" id="modalTextViewer" hidden role="dialog" aria-modal="true" aria-labelledby="modalTextViewerTitle">
+      <div class="modal-header">
+        <div>
+          <h3 id="modalTextViewerTitle">日志详情</h3>
+          <p class="modal-sub" id="modalTextViewerSub"></p>
+        </div>
+        <button class="icon-close" data-close-modal aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <pre class="code-viewer" id="textViewerContent"></pre>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="textViewerCopyBtn">复制全部</button>
+        <button class="btn btn-primary" data-close-modal>完成</button>
+      </div>
+    </div>
+
+    <!-- 6. Rename Profile Modal -->
+    <div class="modal-card modal-sm" id="modalRename" hidden role="dialog" aria-modal="true" aria-labelledby="modalRenameTitle">
+      <div class="modal-header">
+        <h3 id="modalRenameTitle">重命名配置</h3>
+        <button class="icon-close" data-close-modal aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-label" for="renameProfileInput">新名称</label>
+        <input type="text" class="text-input" id="renameProfileInput" maxlength="48" />
+        <div class="form-error" id="renameFormError" hidden></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal>取消</button>
+        <button class="btn btn-primary" id="confirmRenameBtn">保存</button>
+      </div>
+    </div>
+
+    <!-- 7. Confirm Delete Modal -->
+    <div class="modal-card modal-sm" id="modalConfirmDelete" hidden role="dialog" aria-modal="true" aria-labelledby="modalDeleteTitle">
+      <div class="modal-header">
+        <h3 id="modalDeleteTitle">删除订阅配置</h3>
+        <button class="icon-close" data-close-modal aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="confirm-text" id="confirmDeleteText">确定要删除该配置吗？此操作无法撤销。</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal>取消</button>
+        <button class="btn btn-danger" id="confirmDeleteBtn">确认删除</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script src="speedChart.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

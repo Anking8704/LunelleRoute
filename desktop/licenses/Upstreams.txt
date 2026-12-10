@@ -1,0 +1,11 @@
+Lunelle Route uses the Mihomo native core packaged by Clash Meta for Android.
+CMFA v2.11.37 source and pinned core submodule: https://github.com/MetaCubeX/ClashMetaForAndroid/tree/v2.11.37
+Mihomo: https://github.com/MetaCubeX/mihomo
+The JNI adapter, UI and Android VPN integration in this project are locally authored.
+Native core and accompanying rule data are extracted from the unmodified upstream release. See scripts/build.py for artifact integrity hashes.
+SnakeYAML 2.3: https://bitbucket.org/snakeyaml/snakeyaml (Apache License 2.0).
+
+OkHttp 3.14.9 and Okio 1.17.2 · Copyright Square, Inc. · Apache License 2.0
+https://github.com/square/okhttp
+https://github.com/square/okio
+Full Apache License 2.0 text is included in SnakeYAML-Apache-2.0.
