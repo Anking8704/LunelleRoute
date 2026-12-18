@@ -12,12 +12,17 @@
   <meta property="og:description" content="下载 LumiCode 独立安装版，在 Windows 上切换 AI 编程模型、追踪并行任务，用悬浮小窗继续对话。">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://niefei.work/lumicode/">
-  <meta property="og:image" content="https://niefei.work/assets/works/lumi-preview.png">
+  <meta property="og:image" content="https://niefei.work/assets/works/tour/workspace.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="canonical" href="https://niefei.work/lumicode/">
   <link rel="icon" href="../assets/works/lumicode.png">
   <link rel="stylesheet" href="../assets/works/site.css">
   <script src="../assets/works/site.js"></script>
+  <link rel="stylesheet" href="../assets/works/transfer.css">
+  <link rel="stylesheet" href="../assets/works/tour.css">
+  <script src="../assets/works/tour.js" defer></script>
+  <script defer src="../assets/works/sha256.js"></script>
+  <script defer src="../assets/works/download.js"></script>
 </head>
 <body id="home">
   <a class="skip" href="#main">跳到主要内容</a>
@@ -46,11 +51,13 @@
           <img src="../assets/works/lumicode.png" alt="" width="72" height="72">
           <h1 id="title">LumiCode</h1>
         </div>
-        <p>把多个 AI 编程任务放在同一个工作台。切到别的应用时，用置顶小窗看进度、回消息，继续手上的工作。</p>
+        <p>在 Windows 上用 AI 写代码、跑测试、检查改动。大任务可以分给不同模型，切到别的应用时，留一扇置顶小窗继续对话。</p>
         <div id="download">
-          <a class="btn primary" href="https://github.com/Anking8704/LumiCode/releases/download/v0.1.17/LumiCode-0.1.17-x64.exe" download="LumiCode-0.1.17-x64.exe" data-installer><svg class="ico i-download" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg> 下载 Windows 独立版</a>
-          <span>v0.1.17 · x64 · 232.2 MiB</span>
+          <a class="btn primary" href="https://github.com/Anking8704/LumiCode/releases/download/v0.1.17/LumiCode-0.1.17-x64.exe" download="LumiCode-0.1.17-x64.exe" data-installer data-bytes="243508831"><svg class="ico i-download" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg> 下载 Windows 独立版</a>
+          <button class="btn secondary" type="button" data-backup aria-describedby="relay-note" hidden>国内备用下载</button>
         </div>
+        <div class="download-meta">v0.1.17 · Windows x64 · 232.2 MiB</div>
+        <div id="relay-note" data-relay-note hidden>主线路为 GitHub。备用下载由 hk.gh-proxy.org 转发，保存前自动校验文件。</div>
         <details class="checksum">
           <summary>安装说明和 SHA-256 校验</summary>
           <p>这是 Windows 64 位独立安装包，文件名为 <b>LumiCode-0.1.17-x64.exe</b>，无需预装 T3 Code。安装包未签名，请核对下方校验值。首次打开可按引导选择语言、连接模型服务商并配置子代理，也可以稍后在设置中完成。</p>
@@ -58,26 +65,130 @@
           <button type="button" class="copy" hidden><svg class="ico i-copy" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h1"/></svg> 复制校验值</button>
           <span id="copy-status" role="status"></span>
         </details>
+        <a href="guide/index.html" class="text-link">第一次使用？查看图文指南</a>
       </div>
     </section>
-    <section class="details wrap" id="features" aria-labelledby="feature-title">
-      <h2 id="feature-title">工作区与悬浮小窗</h2>
-      <div class="feature-row">
-        <div>
-          <h3>边工作，边回复</h3>
-          <p>点发送键旁的「小窗」，或按 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd>，就能用悬浮窗看进度、回消息。</p>
-          <h3>快速找到正在跑的任务</h3>
-          <p>左栏把工作中的任务放在最上方。右栏可查看当前模型、任务进度和电脑还剩多少可用内存。</p>
-          <h3>按推理强度分工</h3>
-          <p>打开「协作」，给同一个模型设置不同的推理强度。例如用中等强度修复小问题，用高强度审查复杂改动。</p>
+    <div class="tour-links" role="navigation" aria-label="LumiCode 功能目录">
+      <div class="wrap">
+        <a href="#features">工作区</a>
+        <a href="#mini">悬浮小窗</a>
+        <a href="#team">多智能体协作</a>
+        <a href="#tools">项目工具</a>
+        <a href="#settings">常用设置</a>
+        <a href="#everyday">日常工具</a>
+        <a class="tour-guide" href="guide/index.html">使用指南</a>
+      </div>
+    </div>
+    <section id="features" class="tour wrap" aria-labelledby="workspace-title">
+      <div class="story">
+        <h2 id="workspace-title">接着刚才的任务做</h2>
+        <p>一边改下载页，一边等窄屏测试跑完。打开 LumiCode，先看左边哪条会话还在运行，再回到原来的讨论。</p>
+        <h3>左边找任务，右边看进度</h3>
+        <p>「工作中」排在上方，标题下能看到模型和运行时长。选中会话，右栏会显示任务进度、下一步和最近活动。模型和设备提供数据时，还能看到上下文余量、输入输出用量、CPU、内存和磁盘空间。</p>
+        <h3>跳回某一次提问</h3>
+        <p>记得之前谈过校验，却忘了在哪一轮？点对话右上角的提问大纲，选中那条问题就能跳回原处。收起工具活动后，逐条读问答更方便。</p>
+      </div>
+      <div data-gallery>
+        <div class="shot-buttons" role="group" aria-label="选择工作区预览" hidden>
+          <button type="button" aria-pressed="true" aria-controls="work-shot">会话全貌</button>
+          <button type="button" aria-pressed="false" aria-controls="outline-shot">提问大纲</button>
         </div>
-        <a class="preview" href="../assets/works/lumi-preview.png" target="_blank" rel="noopener" aria-label="打开 LumiCode 完整界面大图（新窗口）">
-          <img src="../assets/works/lumi-preview.png" width="1944" height="1112" alt="LumiCode 侧栏中的运行任务、提问大纲和两种高度的悬浮对话框">
-          <svg class="ico i-expand" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg>
+        <a id="work-shot" class="screen" data-shot href="../assets/works/tour/workspace.png" target="_blank" rel="noopener" aria-label="查看中文工作区原图（新窗口）">
+          <img src="../assets/works/tour/workspace.png" alt="左侧并排跟踪下载页和小屏布局任务，右侧显示当前会话的模型和分支" width="1320" height="820" loading="lazy">
+        </a>
+        <a id="outline-shot" class="screen" data-shot href="../assets/works/tour/outline.png" target="_blank" rel="noopener" aria-label="查看提问大纲原图（新窗口）" hidden>
+          <img src="../assets/works/tour/outline.png" alt="按顺序列出下载按钮、备用线路、文件校验和进度四次提问" width="1320" height="820" loading="lazy">
         </a>
       </div>
-      <p class="credit">LumiCode 基于 <a href="https://t3.codes/">T3 Code</a> 定制开发。<a href="LICENSE-T3.txt">查看上游 MIT 许可</a></p>
     </section>
+    <section id="mini" class="tour wrap reverse" aria-labelledby="mini-title">
+      <div class="story">
+        <h2 id="mini-title">留一扇小窗，随时接话</h2>
+        <p>写文档或看设计稿时，点输入框旁的「小窗」，也可以按 <span class="keycap"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd></span>。整个工作台会缩成一扇对话窗，原来的草稿还在。</p>
+        <h3>看回复，或只留输入框</h3>
+        <p>展开时可以滚动查看前面的消息。想再省点地方，点顶部箭头收起消息区。点图钉决定是否置顶，点会话菜单即可换任务。</p>
+        <h3>需要看代码时再展开</h3>
+        <p>在小窗里补充要求、切换模型或继续发送消息。点右上角的展开图标就能回到完整工作区，查看文件和修改记录。</p>
+      </div>
+      <div data-gallery>
+        <div class="shot-buttons" role="group" aria-label="选择小窗预览" hidden>
+          <button type="button" aria-pressed="true" aria-controls="mini-shot">查看消息</button>
+          <button type="button" aria-pressed="false" aria-controls="fold-shot">只留输入框</button>
+        </div>
+        <div class="mini-stage">
+          <img id="mini-shot" data-shot src="../assets/works/tour/mini.png" width="500" height="360" loading="lazy" alt="置顶小窗展开最近回复，输入框里保留了待发送的要求">
+          <img id="fold-shot" data-shot src="../assets/works/tour/fold.png" width="500" height="185" loading="lazy" alt="小窗收起历史消息后保留同一段输入草稿" hidden>
+        </div>
+      </div>
+    </section>
+    <section id="team" class="tour wrap" aria-labelledby="team-title">
+      <div class="story">
+        <h2 id="team-title">同一个模型，也能分两份工</h2>
+        <p>改一行文案时可以关掉「协作」。给下载页增加备用线路时，打开协作，让主智能体按任务选择合适的帮手。</p>
+        <h3>给每档推理强度写一份职责</h3>
+        <p>点「协作」旁的箭头，选择模型并添加。再点这行的「新增强度」，就能为同一个模型配置第二种用途。</p>
+        <dl class="assignment">
+          <div><dt>Medium</dt><dd>补手机布局和下载按钮的测试。</dd></div>
+          <div><dt>High</dt><dd>审查文件校验逻辑，检查断网时有没有保存残缺文件。</dd></div>
+        </dl>
+        <p>这是一个分工示例。可选强度取决于模型，子代理可能额外消耗服务商额度。每项都能单独停用。</p>
+        <a class="text-link" href="guide/index.html#collaboration">照着示例配置子代理</a>
+      </div>
+      <a class="screen dialog-shot" href="../assets/works/tour/roles.png" target="_blank" rel="noopener" aria-label="查看子代理分工原图（新窗口）">
+        <img src="../assets/works/tour/roles.png" alt="配置子代理时，同一个 GPT-5.4 分别承担 Medium 测试和 High 审查" width="1320" height="820" loading="lazy">
+      </a>
+    </section>
+    <section id="tools" class="workflow" aria-labelledby="tools-title">
+      <div class="wrap">
+        <h2 id="tools-title">从一句需求到检查改动</h2>
+        <div class="work-steps">
+          <article>
+            <h3>让模型找到相关文件</h3>
+            <p>在项目里开一条会话，用 <kbd>@</kbd> 引用文件，也可以把界面截图作为附件发过去。输入 <kbd>$</kbd> 选技能，输入 <kbd>/</kbd> 看当前可用的命令。</p>
+          </article>
+          <article>
+            <h3>分开试两种实现</h3>
+            <p>普通修改直接在本地工作区进行。Git 项目还可以用独立工作树试另一套方案，保留原目录里的工作。开始前看一眼分支，确认改动会落在哪。</p>
+          </article>
+          <article>
+            <h3>对照修改和测试结果</h3>
+            <p>从「更改」查看文件差异。需要自己验证时，打开内置终端运行测试，或用「在编辑器中打开」接着改。常用启动命令还可以保存为项目脚本。</p>
+          </article>
+        </div>
+        <a class="text-link" href="guide/index.html#example">查看一段可以直接试的任务描述</a>
+      </div>
+    </section>
+    <section id="settings" class="tour wrap reverse" aria-labelledby="settings-title">
+      <div class="story">
+        <h2 id="settings-title">先设好常用的几项</h2>
+        <p>首次启动会依次引导你选择语言、连接模型服务商、设置子代理。暂时没想好可以跳过，之后打开「设置 → 通用」再调整。</p>
+        <h3>给新会话选一个默认模型</h3>
+        <p>连接自己的账号、API 密钥或命令行工具，选择常用模型和推理强度。项目需要不同配置时，也可以单独指定。</p>
+        <h3>按自己的习惯安排提醒</h3>
+        <p>主题可以跟随系统，或固定为浅色、深色。在会话通知里决定何时提醒你，例如任务结束、执行失败或需要你批准操作时。</p>
+        <a class="text-link" href="guide/index.html#setup">跟着三步引导完成设置</a>
+      </div>
+      <a class="screen" href="../assets/works/tour/general.png" target="_blank" rel="noopener" aria-label="查看常用设置原图（新窗口）">
+        <img src="../assets/works/tour/general.png" alt="常用设置页集中显示语言、主题、默认模型、服务商、子代理与通知" width="1340" height="900" loading="lazy">
+      </a>
+    </section>
+    <section id="everyday" class="wrap everyday" aria-labelledby="everyday-title">
+      <h2 id="everyday-title">写代码之外，还能做什么？</h2>
+      <div class="everyday-items">
+        <a href="guide/index.html#preview"><h3>圈出网页上想改的地方</h3><p>在内置浏览器里打开项目，标注一个按钮或一块区域，把截图和修改要求一起发到会话。</p></a>
+        <a href="guide/index.html#voice"><h3>把一段口述变成需求</h3><p>用麦克风说出想法，在发送前核对转写结果。经常听错的项目名和术语可以加到词典里。</p></a>
+        <a href="guide/index.html#schedule"><h3>让例行检查按时开始</h3><p>指定项目、时间和模型，例如每周整理一次近期改动。运行环境在线时，定时任务会在侧栏里形成一条会话。</p></a>
+        <a href="guide/index.html#archive"><h3>收起已经结束的会话</h3><p>阶段性工作做完后先归档，腾出侧栏空间。之后需要查某次决定，还能按标题找回讨论并继续。</p></a>
+      </div>
+    </section>
+    <section class="wrap closing" aria-labelledby="learn-title">
+      <div>
+        <h2 id="learn-title">准备开始第一个项目？</h2>
+        <p>在使用指南中查看安装、模型连接、日常操作和常见问题。</p>
+      </div>
+      <div class="end-links"><a class="btn primary" href="guide/index.html">打开图文指南</a><a class="text-link" href="#download">返回下载区</a></div>
+    </section>
+    <p class="credit wrap">LumiCode 基于 <a href="https://t3.codes/">T3 Code</a> 定制开发。<a href="LICENSE-T3.txt">查看上游 MIT 许可</a></p>
   </main>
   <footer>
     <div class="wrap foot">

@@ -4,14 +4,14 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="canonical" href="https://niefei.work/lunelle-route/" />
-  <title>Lunelle Route · 极光峡湾全平台代理客户端（Windows &amp; Android）</title>
-  <meta name="description" content="Lunelle Route 是一款基于 Mihomo v1.19.34 内核、采用 Aurora Fjord 2.0 极光峡湾美学的双端代理客户端，内置极速链式代理、Google Antigravity / Gemini AI 分流、Mixed TUN 虚拟网卡与加密 DoH 隐私边界。" />
+  <title>Lunelle Route · Windows 与 Android 代理客户端</title>
+  <meta name="description" content="在 Windows 和 Android 上导入订阅、选择线路、设置应用分流并排查连接。查看安装包、版本区别、首次连接步骤和完整使用指南。" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="Lunelle Route · 极光峡湾全平台代理客户端" />
-  <meta property="og:description" content="Windows 便携版 v1.3.8 & Android 旗舰版 v1.3.5 官方下载 · ISP 静态住宅 IP 适配 · 防串 IP 严格模式 · AI 智能分流 · 开源免费" />
+  <meta property="og:title" content="Lunelle Route · Windows 与 Android 代理客户端" />
+  <meta property="og:description" content="了解应用分流、节点测速、链式代理和连接监控。下载 Windows 便携版或 Android 版，按设备查看配置步骤。" />
   <meta property="og:url" content="https://niefei.work/lunelle-route/" />
-  <meta property="og:image" content="https://niefei.work/assets/hero-banner.png" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2338bdf8'/%3E%3Cstop offset='55%25' stop-color='%232563eb'/%3E%3Cstop offset='100%25' stop-color='%236366f1'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='18' fill='url(%23g)'/%3E%3Cpath d='M39 16a16 16 0 1 0 9 29.2A13.5 13.5 0 0 1 39 16Z' fill='%23fff' opacity='.95'/%3E%3Ccircle cx='44' cy='23' r='4' fill='%23a5f3fc'/%3E%3C/svg%3E" />
+  <meta property="og:image" content="https://niefei.work/assets/works/tour/route-nodes.png" />
+  <link rel="icon" href="../assets/works/lunelle.png">
   <style>
     :root {
       --bg: #eef4fb;
@@ -135,25 +135,7 @@
       letter-spacing: -0.02em;
       font-size: 17px;
     }
-    .brand-icon {
-      width: 34px;
-      height: 34px;
-      border-radius: 10px;
-      display: grid;
-      place-items: center;
-      background: linear-gradient(135deg, #38bdf8 0%, #2563eb 55%, #6366f1 100%);
-      box-shadow: 0 8px 20px rgba(37, 99, 235, 0.32);
-      flex-shrink: 0;
-    }
-    .brand-sub {
-      font-size: 11.5px;
-      font-weight: 600;
-      color: var(--cyan);
-      background: var(--cyan-soft);
-      padding: 2px 8px;
-      border-radius: 999px;
-      letter-spacing: 0.02em;
-    }
+    .brand-icon { width:34px; height:34px; border-radius:9px; flex-shrink:0; }
     .nav-links {
       display: flex;
       align-items: center;
@@ -234,7 +216,7 @@
       letter-spacing: -0.03em;
       font-weight: 800;
     }
-    .hero-name { color:var(--accent); }
+    .hero-name { display:inline-block; letter-spacing:-0.04em; color:var(--accent); }
     .hero-desc {
       margin: 0 auto 30px;
       max-width: 720px;
@@ -267,11 +249,11 @@
     .btn-primary {
       background: #154fc8;
       color: #fff;
-      box-shadow: 0 12px 28px rgba(37, 99, 235, 0.34);
+      box-shadow: 0 5px 16px -8px rgba(10, 32, 64, 0.28);
     }
     .btn-primary:hover {
       transform: translateY(-2px);
-      box-shadow: 0 16px 34px rgba(37, 99, 235, 0.44);
+      box-shadow: 0 10px 22px -8px rgba(10, 32, 64, 0.34);
     }
     .btn-secondary {
       background: var(--bg-elev-strong);
@@ -313,21 +295,27 @@
 
     /* Showcase Frame */
     .media-frame {
-      position: relative;
-      border-radius: var(--radius-xl);
-      padding: 10px;
-      background: var(--bg-elev);
-      border: 1px solid var(--border);
-      box-shadow: var(--shadow-lg);
-      backdrop-filter: blur(24px);
-      overflow: hidden;
+      padding:clamp(18px,4.5vw,62px) clamp(14px,6vw,92px);
+      background:linear-gradient(110deg,#0a224139,#08556738),url(../assets/works/fjord.webp) center/cover;
+      border-radius:var(--radius-xl);
     }
-    .media-frame img {
-      display: block;
-      width: 100%;
-      height: auto;
-      border-radius: calc(var(--radius-xl) - 8px);
-      object-fit: cover;
+    .media-frame a { display:block; cursor:zoom-in; border-radius:10px; }
+    .media-frame a:focus-visible { outline:3px solid white; outline-offset:4px; }
+    .media-frame img { display:block; width:100%; height:auto; border-radius:10px; box-shadow:0 16px 42px -8px #05183180; }
+    .route-demo { margin:10px auto 0; }
+    .route-demo figure { margin:0; }
+    .route-demo figcaption { margin:17px auto 0; max-width:720px; line-height:1.85; font-size:15px; color:var(--text-secondary); text-wrap:pretty; }
+    .route-demo [hidden] { display:none; }
+    .shot-buttons { display:flex; justify-content:center; align-items:center; gap:4px; flex-wrap:wrap; margin-bottom:16px; }
+    .shot-buttons button { appearance:none; border:0; background:transparent; color:var(--text-secondary); font:inherit; font-size:14px; font-weight:650; min-height:44px; padding:7px clamp(7px,1.5vw,19px); cursor:pointer; border-radius:10px; }
+    .shot-buttons button:hover { color:var(--accent); }
+    .shot-buttons button[aria-pressed="true"] { background:var(--accent-soft); color:var(--accent); }
+    .demo-note { margin:8px 0 0; font-size:13px; color:var(--text-muted); }
+    @media(max-width:430px) {
+      .shot-buttons button { font-size:13px; padding-inline:6px; }
+      .route-demo figcaption { text-align:left; }
+      .media-frame { border-radius:15px; }
+      .media-frame img { border-radius:5px; }
     }
 
     /* Stats Strip */
@@ -338,6 +326,8 @@
       gap: 14px;
     }
     .stat-card {
+      color:var(--text);
+      text-decoration:none;
       padding: 18px 20px;
       border-radius: var(--radius-md);
       background: var(--bg-elev);
@@ -384,12 +374,13 @@
       line-height: 1.2;
     }
     .section-head p {
+      text-wrap: balance;
       margin: 0;
       color: var(--text-secondary);
       font-size: 15.5px;
     }
 
-    /* Glass Cards & Feature Bento */
+    /* Feature descriptions and download cards */
     .glass-card {
       border-radius: var(--radius-lg);
       background: var(--bg-elev);
@@ -405,44 +396,25 @@
     .features-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 18px;
+      gap: 24px clamp(22px,3vw,44px);
       margin-bottom: 24px;
     }
     .feature-card {
-      padding: 24px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
+      display:grid;
+      grid-template-columns:22px minmax(0,1fr);
+      grid-template-rows:auto 1fr auto;
+      align-items:start;
+      gap:12px 11px;
+      border-top:1px solid var(--border-strong);
+      padding:24px 0 0;
     }
-    .feature-icon {
-      width: 42px;
-      height: 42px;
-      border-radius: 13px;
-      display: grid;
-      place-items: center;
-      background: var(--accent-soft);
-      color: var(--accent);
-    }
-    .feature-card h3 {
-      margin: 4px 0 0;
-      font-size: 17.5px;
-      letter-spacing: -0.015em;
-    }
-    .feature-card p {
-      margin: 0;
-      font-size: 14px;
-      color: var(--text-secondary);
-      line-height: 1.65;
-    }
-    .pill-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: auto;
-      padding-top: 6px;
-    }
+    .feature-icon { display:flex; align-items:center; color:var(--accent); min-height:29px; }
+    .feature-card h3 { font-size:20px; line-height:1.45; margin:0; text-wrap:balance; }
+    .feature-card p, .feature-card .read-guide { grid-column:1/-1; }
+    .feature-card p { margin:0; font-size:15px; color:var(--text-secondary); line-height:1.8; text-wrap:pretty; }
+    .feature-card .read-guide { justify-self:start; }
     .pill {
-      font-size: 11.5px;
+      font-size: 13px;
       font-weight: 600;
       padding: 3px 9px;
       border-radius: 999px;
@@ -543,21 +515,22 @@
       background: var(--code-bg);
       border: 1px solid var(--border);
       font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
-      font-size: 11.5px;
+      font-size: 13px;
       color: var(--text-secondary);
     }
     .sha-text {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      overflow-wrap: anywhere;
+      user-select: all;
+      line-height: 1.5;
     }
     .copy-mini {
+      min-height: 44px;
       flex-shrink: 0;
       border: 1px solid var(--border);
       background: var(--bg-elev-strong);
       color: var(--text);
       font-family: inherit;
-      font-size: 11.5px;
+      font-size: 13px;
       font-weight: 600;
       padding: 4px 10px;
       border-radius: 8px;
@@ -583,7 +556,7 @@
       justify-content: space-between;
       gap: 8px;
     }
-    .dl-mini h4 { margin: 0; font-size: 15.5px; }
+    .dl-mini h4 { margin: 0; font-size: 16px; }
     .dl-mini p { margin: 0; font-size: 13px; color: var(--text-secondary); }
     .dl-mini-actions {
       display: flex;
@@ -672,7 +645,7 @@
     .tab-btn.active {
       background: #154fc8;
       color: #fff;
-      box-shadow: 0 6px 16px rgba(37, 99, 235, 0.28);
+      box-shadow: var(--shadow-sm);
     }
     .steps-grid {
       display: grid;
@@ -762,6 +735,7 @@
       transform: translateX(-50%) translateY(0);
     }
 
+    [data-choose-route] { display:inline-flex; align-items:center; color:var(--accent); min-height:44px; text-decoration:underline; text-underline-offset:4px; }
     .dl-source-bar {
       display: flex;
       align-items: center;
@@ -819,7 +793,6 @@
     .home-link { display:inline-flex; align-items:center; gap:6px; color:var(--accent); font-weight:600; font-size:14px; min-height:44px; text-decoration:none; white-space:nowrap; }
     .home-link:hover { text-decoration:underline; text-underline-offset:4px; }
     .brand { margin-right:auto; white-space:nowrap; }
-    .brand-sub { display:none; }
     .dl-source-btn { min-height:44px; background:var(--bg-subtle); }
     .dl-source-btn:hover:not(.active) { color:var(--text); }
     .dl-source-left { flex:1 1 300px; }
@@ -841,12 +814,44 @@
       .dl-top { gap:10px; }
       .dl-actions .btn { white-space:normal; }
       .dl-primary-grid .dl-card { padding:18px; }
-      .hero-cta .btn { max-width:100%; white-space:normal; flex-wrap:wrap; }
+      .hero-cta .btn { width:100%; max-width:430px; white-space:normal; flex-wrap:wrap; }
+      .hero-cta .btn-ghost { min-height:44px; }
+      .sha-box { flex-wrap:wrap; }
+      .sha-text { flex:1 0 100%; }
+      .stat-card { padding:15px; }
+      .stat-label { text-wrap:balance; }
+      .features-grid { gap:14px; }
       .hero-desc, .section-head p, .step-card, .dl-mini, code { overflow-wrap:anywhere; }
     }
     @media(max-width:370px){ .brand-icon { display:none; } .btn-badge { display:none; } }
     @media(prefers-reduced-motion:reduce){ html { scroll-behavior:auto; } *,*:before,*:after { transition:none!important; animation:none!important; } }
+
+    .hero-task { display:inline-block; font-size:.83em; margin-top:10px; text-wrap:balance; }
+    .hero-desc { line-height:1.85; text-wrap:pretty; }
+    .hero-hint, .guide-more { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:0 18px; }
+    .hero-hint { margin-bottom:24px; }
+    .guide-more { margin:34px 0 0; gap:10px 24px; }
+    .hero-hint a, .read-guide { display:inline-flex; align-items:center; gap:6px; min-height:44px; font-weight:620; font-size:14px; color:var(--accent); text-decoration:none; }
+    .hero-hint a:hover, .read-guide:hover { text-decoration:underline; text-underline-offset:4px; }
+    .stat-card:hover .stat-val { color:var(--accent); text-decoration:underline; text-underline-offset:5px; }
+    tbody th[scope="row"] { white-space:nowrap; color:var(--text); font-weight:650; }
+    tbody td { vertical-align:top; line-height:1.75; }
+    .table-wrap table { table-layout:fixed; }
+    .table-wrap thead th:first-child { width:17%; }
+    @media(max-width:720px) {
+      .table-wrap table { min-width:0; }
+      .table-wrap :is(th,td) { white-space:normal; padding:12px 9px; overflow-wrap:anywhere; font-size:13.5px; }
+      .table-wrap thead th:first-child { width:21%; }
+      .table-wrap tbody th[scope="row"] { white-space:normal; }
+      .hero-hint span { flex-basis:100%; }
+      .hero h1 { font-size:clamp(29px,8vw,43px); }
+      .hero-desc { text-align:left; }
+    }
   </style>
+  <link rel="stylesheet" href="../assets/works/transfer.css">
+  <script defer src="../assets/works/sha256.js"></script>
+  <script defer src="../assets/works/download.js"></script>
+  <script defer src="../assets/works/tour.js"></script>
 </head>
 <body>
   <div class="aurora-bg" aria-hidden="true">
@@ -859,20 +864,14 @@
     <div class="container nav-inner">
       <a class="home-link" href="../index.html#software"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7 7-7-7 7-7"/></svg>所有软件</a>
       <a class="brand" href="#top">
-        <span class="brand-icon" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-            <path d="M16.5 4.2A8.2 8.2 0 1 0 20.6 18.8 6.8 6.8 0 0 1 16.5 4.2Z" fill="#fff"/>
-            <circle cx="17.8" cy="7.5" r="2.1" fill="#a5f3fc"/>
-          </svg>
-        </span>
+        <img class="brand-icon" src="../assets/works/lunelle.png" width="34" height="34" alt="">
         <span>Lunelle Route</span>
-        <span class="brand-sub">niefei.work</span>
       </a>
 
       <nav class="nav-links" aria-label="主导航">
-        <a href="#features">核心特性</a>
-        <a href="#download">全端下载</a>
-        <a href="#platforms">双端对齐</a>
+        <a href="#features">功能介绍</a>
+        <a href="#download">下载</a>
+        <a href="#platforms">版本区别</a>
         <a href="#quickstart">快速上手</a>
       </nav>
 
@@ -894,16 +893,16 @@
       <section class="hero" style="padding-top: 56px;">
         <div class="eyebrow">
           <span class="eyebrow-dot"></span>
-          <span>最新版本已发布 · Windows PC v1.3.8 · Android v1.3.5 · 新增 ISP 静态住宅 IP 深度适配</span>
+          <span>Windows v1.3.8 · Android v1.3.5</span>
         </div>
 
         <h1>
-          <span class="hero-name">Aurora Fjord 2.0</span><br />
-          为 AI 工作流而生的全平台代理客户端
+          <span class="hero-name">Lunelle Route</span><br />
+          <span class="hero-task">让不同应用走各自的线路</span>
         </h1>
 
         <p class="hero-desc">
-          专为 Windows 与 Android 打造的极光峡湾磨砂美学客户端。内置 <strong>ISP 静态住宅 IP（家宽落地库）与防串 IP 严格模式</strong>、原生态极速链式代理、Google Antigravity（反重力）与 Gemini/Claude/ChatGPT 专属分流、Mixed 极速 TUN 协议栈与数字 IP 加密 DoH 隐私边界，开源透明、零广告、纯本地存储。
+          在 Windows 和 Android 上管理代理连接。让浏览器、开发工具和手机应用分别走指定线路，再从连接记录里看每个请求到底走了哪条路。使用前请准备自己的订阅地址或本地配置文件。
         </p>
 
         <div class="hero-cta">
@@ -915,148 +914,152 @@
 
           <a id="ctaAndroid" class="btn btn-secondary" data-asset="LunelleRoute-1.3.5-arm64-v8a-dev.apk" href="https://github.com/Anking8704/LunelleRoute/releases/download/v1.3.8/LunelleRoute-1.3.5-arm64-v8a-dev.apk">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.6 9.5 19.4 6.4a.5.5 0 0 0-.2-.7.5.5 0 0 0-.7.2l-1.8 3.2a11.3 11.3 0 0 0-9.4 0L5.5 5.9a.5.5 0 0 0-.7-.2.5.5 0 0 0-.2.7l1.8 3.1A9.6 9.6 0 0 0 2 17.5h20a9.6 9.6 0 0 0-4.4-8ZM8.5 14.3a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm7 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"/></svg>
-            <span>下载 Android 旗舰版 v1.3.5</span>
+            <span>下载 Android 版 v1.3.5</span>
             <span class="btn-badge">arm64 · 80.4 MiB</span>
           </a>
 
-          <a class="btn btn-ghost" href="#download">全部架构与 SHA-256 ↓</a>
+          <a class="btn btn-ghost" href="guide/index.html">查看使用指南</a>
         </div>
 
-        <div id="osHint" class="hero-hint">默认启用国内加速直连通道（免梯子下载） · 所有安装包均附带 SHA-256 校验值</div>
+        <div class="hero-hint">
+          <span id="osHint">每个安装包都附有 SHA-256 校验值。</span>
+          <a href="#download">所有版本与校验</a>
+          <a href="#download" data-choose-route hidden>切换到国内备用线路</a>
+        </div>
 
-        <div class="media-frame">
-          <img src="../assets/hero-banner.png" alt="Lunelle Route Aurora Fjord 2.0 极光峡湾界面宣传图" width="1344" height="756" loading="eager" />
+        <div class="route-demo" data-gallery>
+          <div class="shot-buttons" role="group" aria-label="切换 Windows 界面预览" hidden>
+            <button type="button" aria-pressed="true" aria-controls="route-nodes">节点与策略组</button>
+            <button type="button" aria-pressed="false" aria-controls="route-connections">连接监控</button>
+            <button type="button" aria-pressed="false" aria-controls="route-profiles">订阅配置</button>
+          </div>
+          <figure id="route-nodes" data-shot>
+            <div class="media-frame">
+              <a href="../assets/works/tour/route-nodes.png" target="_blank" rel="noopener"><img src="../assets/works/tour/route-nodes.png" width="1220" height="790" alt="节点列表中默认线路选中线路 C，开发工具选中线路 A，点击查看原图"></a>
+            </div>
+            <figcaption>同一份配置里，「默认线路」用线路 C，「开发工具」用线路 A。点「测全部延迟」比较响应时间，再从列表中选择当前策略组要用的节点。</figcaption>
+          </figure>
+          <figure id="route-connections" data-shot hidden>
+            <div class="media-frame">
+              <a href="../assets/works/tour/route-connections.png" target="_blank" rel="noopener"><img src="../assets/works/tour/route-connections.png" width="1220" height="790" loading="lazy" alt="实时连接监控显示域名、进程、使用的线路和传输量，点击查看原图"></a>
+            </div>
+            <figcaption>看前两行。浏览器访问文档时走「默认线路 → 线路 C」，编辑器发起的构建请求走「开发工具 → 线路 A」。搜索进程名就能单独检查某个应用。</figcaption>
+          </figure>
+          <figure id="route-profiles" data-shot hidden>
+            <div class="media-frame">
+              <a href="../assets/works/tour/route-profiles.png" target="_blank" rel="noopener"><img src="../assets/works/tour/route-profiles.png" width="1220" height="790" loading="lazy" alt="订阅配置页右上方有导入本地 YAML 和导入 HTTPS 订阅两个按钮，点击查看原图"></a>
+            </div>
+            <figcaption>右上角有两种导入方式。已有文件时选「导入本地 YAML」，有订阅地址时选「导入 HTTPS 订阅」。需要换配置时，在另一份配置下点「设为当前」。</figcaption>
+          </figure>
+          <p class="demo-note">Windows v1.3.8 实际界面，线路、延迟和连接记录均为示例。点击图片可查看原图。</p>
         </div>
 
         <div class="stats-grid">
-          <div class="stat-card">
-            <div class="stat-val">Mihomo v1.19.34</div>
-            <div class="stat-label">双端同步固定内核 · Mixed 极速 TUN 栈</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-val">零损耗双跳</div>
-            <div class="stat-label">原生 dialer-proxy · 自动剥离双层 smux</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-val">AI 全家桶分流</div>
-            <div class="stat-label">Antigravity · Gemini · ChatGPT · Claude</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-val">100% 本地隐私</div>
-            <div class="stat-label">GPL-3.0 开源 · 订阅零上传 · 一键脱敏诊断</div>
-          </div>
+          <a class="stat-card" href="#quickstart">
+            <div class="stat-val">导入配置</div>
+            <div class="stat-label">订阅地址或本地 YAML</div>
+          </a>
+          <a class="stat-card" href="guide/index.html#rules">
+            <div class="stat-val">设置分流</div>
+            <div class="stat-label">按域名、进程或应用</div>
+          </a>
+          <a class="stat-card" href="guide/index.html#tests">
+            <div class="stat-val">检查延迟</div>
+            <div class="stat-label">比较线路响应时间</div>
+          </a>
+          <a class="stat-card" href="guide/index.html#dns">
+            <div class="stat-val">排查连接</div>
+            <div class="stat-label">核对命中的规则和出口</div>
+          </a>
         </div>
       </section>
 
       <!-- Features -->
       <section id="features">
         <div class="section-head">
-          <span class="section-tag">核心架构与体验</span>
-          <h2>把复杂的网络工程，藏在温润的极光玻璃之后</h2>
-          <p>每一项优化都来自真实跨国网络与 AI 开发环境压测：不虚标参数、不静默降级、不牺牲隐私边界。</p>
+          <span class="section-tag">功能介绍</span>
+          <h2>从选择线路到检查每一次连接</h2>
+          <p>先用一个节点完成连接，再按需要尝试下面六个功能。</p>
         </div>
 
         <div class="features-grid">
-          <article class="glass-card feature-card">
+          <article class="feature-card">
             <div class="feature-icon" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
             </div>
-            <h3>ISP 静态住宅 IP &amp; 防串 IP 极速双跳</h3>
-            <p>独立住宅落地库支持一键粘贴 <code>ip:port:user:pass</code> / <code>socks5://</code> / <code>http(s)://</code>，更新订阅永不丢失；开启防串 IP 严格模式后断线直接阻断，绝不回退机房 IP，并拦截 WebRTC/STUN 与非支持 UDP 泄漏。</p>
-            <div class="pill-row">
-              <span class="pill">独立住宅库</span>
-              <span class="pill">防串 IP 严格模式</span>
-              <span class="pill">STUN / UDP 防泄漏</span>
-            </div>
+            <h3>指定最终出口</h3>
+            <p>中转节点负责第一段连接，落地节点决定最终出口。已有固定出口时，可以单独保存在落地库中。开启「防串 IP 严格模式」后，指定出口失效时会阻断对应流量，避免自动换到其他出口。</p>
+            <a class="read-guide" href="guide/index.html#chain">了解中转和落地<span aria-hidden="true"> →</span></a>
           </article>
 
-          <article class="glass-card feature-card">
+          <article class="feature-card">
             <div class="feature-icon" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2Z"/></svg>
             </div>
-            <h3>Google Antigravity &amp; AI 专属分流</h3>
-            <p>内置 Antigravity（反重力）、Gemini、OpenAI、Claude、Cursor 精确域名与 Windows 进程规则，自动豁免回环地址防止本地 IPC 卡死。</p>
-            <div class="pill-row">
-              <span class="pill">Antigravity 专属</span>
-              <span class="pill">Gemini 固定出口</span>
-              <span class="pill">本地回环保护</span>
-            </div>
+            <h3>让应用各走各的线路</h3>
+            <p>例如让浏览器跟随默认规则，让开发工具走指定节点。Windows 可以结合域名和进程做分流，Android 则能按应用选直连、阻断、策略组或某个节点。</p>
+            <a class="read-guide" href="guide/index.html#rules">给应用单独设规则<span aria-hidden="true"> →</span></a>
           </article>
 
-          <article class="glass-card feature-card">
+          <article class="feature-card">
             <div class="feature-icon" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
             </div>
-            <h3>Mixed 极速 TUN &amp; 隐私 DoH 边界</h3>
-            <p>支持系统代理与 TUN 虚拟网卡双接管，强制开启 <code>dns-hijack</code> 与 NCSI/局域网 Fake-IP 豁免；加密 DoH 失败明确提示，绝不静默回退明文。</p>
-            <div class="pill-row">
-              <span class="pill">Mixed TUN 栈</span>
-              <span class="pill">数字 IP DoH</span>
-              <span class="pill">冲突网卡检测</span>
-            </div>
+            <h3>选择哪些程序由它接管</h3>
+            <p>先在 Windows 上试系统代理。如果浏览器可以访问，但终端仍然连不上，检查程序自己的代理设置。需要接管更多程序时，可以切换到 TUN 虚拟网卡。</p>
+            <a class="read-guide" href="guide/index.html#tun">什么时候需要 TUN<span aria-hidden="true"> →</span></a>
           </article>
 
-          <article class="glass-card feature-card">
+          <article class="feature-card">
             <div class="feature-icon" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>
             </div>
-            <h3>同入口防限流错峰测速</h3>
-            <p>针对多节点共用入口服务器的机场做轮询错峰调度、单主机并发上限控制与失败温和重试，显著降低批量测速时的误超时。</p>
-            <div class="pill-row">
-              <span class="pill">轮询错峰</span>
-              <span class="pill">TCP 并发建连</span>
-              <span class="pill">统一延迟口径</span>
-            </div>
+            <h3>比较线路的实际表现</h3>
+            <p>先测延迟，快速筛出响应快的节点。共用一个入口的节点会错峰测试。若视频或下载仍然慢，可以在手机上单独测上下行速率，区分响应时间与带宽。</p>
+            <a class="read-guide" href="guide/index.html#tests">读懂测速结果<span aria-hidden="true"> →</span></a>
           </article>
 
-          <article class="glass-card feature-card">
+          <article class="feature-card">
             <div class="feature-icon" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
             </div>
-            <h3>实时连接监控与一键断连</h3>
-            <p>直观查看每一条活跃连接的域名、进程、命中规则与实际出口链，支持按 AI / 链式 / 直连快速筛选并按需立即切断异常连接。</p>
-            <div class="pill-row">
-              <span class="pill">进程级识别</span>
-              <span class="pill">出口链追踪</span>
-              <span class="pill">按需开启省电</span>
-            </div>
+            <h3>看请求实际走了哪条路</h3>
+            <p>改完规则后重新打开目标页面。在 Windows 连接监控里找到进程和域名，查看命中的规则与出口链。旧连接还在使用原线路时，可以只断开这一条。</p>
+            <a class="read-guide" href="guide/index.html#connections">排查仍在使用旧线路的连接<span aria-hidden="true"> →</span></a>
           </article>
 
-          <article class="glass-card feature-card">
+          <article class="feature-card">
             <div class="feature-icon" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
             </div>
-            <h3>原子化本地存储与脱敏诊断</h3>
-            <p>订阅原文与配置采用临时文件原子落盘防损坏；排障导出报告自动打码订阅链接、IP、UUID 与密钥，放心分享不泄密。</p>
-            <div class="pill-row">
-              <span class="pill">原子落盘</span>
-              <span class="pill">脱敏排障报告</span>
-              <span class="pill">休眠唤醒自愈</span>
-            </div>
+            <h3>定位域名解析问题</h3>
+            <p>节点能连，网页却打不开？检查哪个域名解析失败，再核对加密 DNS 服务和应用自己的设置。Windows 端可以导出脱敏诊断文本，方便反馈问题。</p>
+            <a class="read-guide" href="guide/index.html#dns">按现象检查 DNS<span aria-hidden="true"> →</span></a>
           </article>
         </div>
 
-        <div class="media-frame">
-          <img src="../assets/features-showcase.png" alt="Lunelle Route 核心功能展示图" width="1344" height="756" loading="lazy" />
+        <div class="guide-more">
+          <a class="read-guide" href="guide/index.html#windows">在电脑上验证首次连接</a>
+          <a class="read-guide" href="guide/index.html#android">在手机上导入配置</a>
         </div>
       </section>
 
       <!-- Download Center -->
       <section id="download">
         <div class="section-head">
-          <span class="section-tag">全端官方下载</span>
-          <h2>选择你的设备版本，开箱即用</h2>
-          <p>选择适合你设备的安装包，下载后可对照 SHA-256 核验文件。</p>
+          <span class="section-tag">下载安装包</span>
+          <h2>按设备选择版本</h2>
+          <p>Windows 版下载后直接运行。Android 手机通常选 arm64，拿不准就选通用版。<a class="read-guide" href="guide/index.html#version">查看系统要求</a></p>
         </div>
 
-        <div class="glass-card dl-source-bar" role="region" aria-label="下载线路切换">
+        <div class="glass-card dl-source-bar" role="region" aria-label="下载线路切换" hidden>
           <div class="dl-source-left">
-            <strong id="dlSourceTitle">当前下载通道：GitHub 直连</strong>
-            <span id="dlSourceDesc">从项目 Release 下载。连接不稳定时可切换第三方镜像。</span>
+            <strong id="dlSourceTitle">GitHub 直连</strong>
+            <span id="dlSourceDesc">直接下载正式版。连接较慢时，可以切换到国内备用线路。</span>
           </div>
           <div class="dl-source-tabs" role="group" aria-label="选择下载源">
             <button class="dl-source-btn active" type="button" data-dl-source="github" aria-pressed="true">GitHub 直连</button>
-            <button class="dl-source-btn" type="button" data-dl-source="cn" aria-pressed="false">备用镜像</button>
+            <button class="dl-source-btn" type="button" data-dl-source="cn" aria-pressed="false">国内备用</button>
           </div>
         </div>
 
@@ -1069,8 +1072,8 @@
                   <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M2 3.8 10.7 2.5v8.8H2V3.8Zm9.8-1.4L22 1v10.3H11.8V2.4ZM2 12.6h8.7v8.9L2 20.2v-7.6Zm9.8 0H22V23l-10.2-1.4v-9Z"/></svg>
                 </div>
                 <div>
-                  <h3>Windows PC 便携版</h3>
-                  <div class="dl-sub">Windows 10 / 11 (x64) · 单文件免安装</div>
+                  <h3>Windows 便携版</h3>
+                  <div class="dl-sub">Windows 10 1809 及以上 · x64</div>
                 </div>
               </div>
               <span class="ver-badge">v1.3.8 · 推荐</span>
@@ -1079,17 +1082,17 @@
             <div class="dl-meta">
               <span class="pill">126.4 MiB</span>
               <span class="pill">Electron 45 + Mihomo v1.19.34</span>
-              <span class="pill">ISP 住宅落地 + 独立出口体检</span>
+              <span class="pill">单文件免安装</span>
             </div>
 
             <ul class="dl-list">
-              <li>新增独立 ISP 静态住宅 IP 落地库、防串 IP 严格模式、WebRTC/STUN 阻断与独立链路出口体检</li>
-              <li>双击即用，支持托盘驻留、休眠唤醒自愈、一键提权切 TUN 与冲突虚拟网卡自动检测</li>
-              <li>内置 Antigravity / Gemini / Claude / ChatGPT 场景分流与同入口防限流测速</li>
+              <li>导入自己的订阅或本地 YAML，选择节点后连接。关闭主窗口时可让程序在托盘运行。</li>
+              <li>支持系统代理和 TUN 虚拟网卡。开启 TUN 前，程序会检查可能冲突的虚拟网卡。</li>
+              <li>通过进程和域名配置开发工具的线路，利用连接监控检查规则是否生效。</li>
             </ul>
 
             <div class="dl-actions">
-              <a class="btn btn-primary" data-asset="LunelleRoute-PC-1.3.8-x64-portable.exe" href="https://github.com/Anking8704/LunelleRoute/releases/download/v1.3.8/LunelleRoute-PC-1.3.8-x64-portable.exe">立即下载 Windows (.exe)</a>
+              <a class="btn btn-primary" data-asset="LunelleRoute-PC-1.3.8-x64-portable.exe" data-bytes="132551545" href="https://github.com/Anking8704/LunelleRoute/releases/download/v1.3.8/LunelleRoute-PC-1.3.8-x64-portable.exe">立即下载 Windows (.exe)</a>
             </div>
 
             <div class="sha-box">
@@ -1106,8 +1109,8 @@
                   <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M17.6 9.5 19.4 6.4a.5.5 0 0 0-.2-.7.5.5 0 0 0-.7.2l-1.8 3.2a11.3 11.3 0 0 0-9.4 0L5.5 5.9a.5.5 0 0 0-.7-.2.5.5 0 0 0-.2.7l1.8 3.1A9.6 9.6 0 0 0 2 17.5h20a9.6 9.6 0 0 0-4.4-8ZM8.5 14.3a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm7 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"/></svg>
                 </div>
                 <div>
-                  <h3>Android 旗舰 64 位版</h3>
-                  <div class="dl-sub">arm64-v8a · 绝大多数现代安卓手机首选</div>
+                  <h3>Android 64 位版</h3>
+                  <div class="dl-sub">Android 10 及以上 · arm64-v8a</div>
                 </div>
               </div>
               <span class="ver-badge">v1.3.5 · 推荐</span>
@@ -1116,17 +1119,17 @@
             <div class="dl-meta">
               <span class="pill">80.4 MiB</span>
               <span class="pill">16 KiB 页对齐</span>
-              <span class="pill">ISP 住宅落地 + 防串 IP</span>
+              <span class="pill">按应用分流</span>
             </div>
 
             <ul class="dl-list">
-              <li>新增独立 ISP 静态住宅 IP 落地抽屉，支持批量粘贴导入、按稳定 ID 绑定、防串 IP 严格模式与 STUN 阻断</li>
-              <li>通过 16 KiB 内存页对齐验证，完美兼容最新 Android 15/16 与国产旗舰 ROM</li>
-              <li>内置数字 IP DoH 加密引导、局域网防泄漏、同入口错峰测速与按需实时连接抽屉</li>
+              <li>导入配置后，通过 Android 系统的 VPN 授权建立连接。订阅提供流量和到期时间时，可在配置页查看。</li>
+              <li>在「应用」中为某个应用指定节点或策略组，其他应用继续使用原来的规则。</li>
+              <li>用「检测网页」验证当前连接。遇到异常时，再打开实时连接抽屉查看详情。</li>
             </ul>
 
             <div class="dl-actions">
-              <a class="btn btn-primary" data-asset="LunelleRoute-1.3.5-arm64-v8a-dev.apk" href="https://github.com/Anking8704/LunelleRoute/releases/download/v1.3.8/LunelleRoute-1.3.5-arm64-v8a-dev.apk">立即下载 Android arm64 (.apk)</a>
+              <a class="btn btn-primary" data-asset="LunelleRoute-1.3.5-arm64-v8a-dev.apk" data-bytes="84285218" href="https://github.com/Anking8704/LunelleRoute/releases/download/v1.3.8/LunelleRoute-1.3.5-arm64-v8a-dev.apk">立即下载 Android arm64 (.apk)</a>
             </div>
 
             <div class="sha-box">
@@ -1143,9 +1146,9 @@
               <h4>Android 通用版 (universal)</h4>
               <span class="pill">136.9 MiB</span>
             </div>
-            <p>包含全部 CPU 架构，不确定设备架构时直接装这个版本即可。</p>
+            <p>包含多种处理器架构。拿不准手机适合哪个安装包时，选这个版本。</p>
             <div class="dl-mini-actions">
-              <a class="btn btn-secondary btn-sm" style="flex:1;" data-asset="LunelleRoute-1.3.5-universal-dev.apk" href="https://github.com/Anking8704/LunelleRoute/releases/download/v1.3.8/LunelleRoute-1.3.5-universal-dev.apk">下载 APK</a>
+              <a class="btn btn-secondary btn-sm" style="flex:1;" data-asset="LunelleRoute-1.3.5-universal-dev.apk" data-bytes="143509430" href="https://github.com/Anking8704/LunelleRoute/releases/download/v1.3.8/LunelleRoute-1.3.5-universal-dev.apk">下载 APK</a>
               <button class="copy-mini" type="button" data-copy="e6610d78a9f16059db6c5576bfc1960f217639d153db2a4759eefda3585879b4">SHA-256</button>
             </div>
           </div>
@@ -1155,9 +1158,9 @@
               <h4>Android 32 位旧机型 (armeabi-v7a)</h4>
               <span class="pill">76.1 MiB</span>
             </div>
-            <p>面向早期 32 位 ARM 安卓手机、老旧备用机或精简电视盒子。</p>
+            <p>适合 32 位 ARM 设备，仍需 Android 10 或更高版本。</p>
             <div class="dl-mini-actions">
-              <a class="btn btn-secondary btn-sm" style="flex:1;" data-asset="LunelleRoute-1.3.5-armeabi-v7a-dev.apk" href="https://github.com/Anking8704/LunelleRoute/releases/download/v1.3.8/LunelleRoute-1.3.5-armeabi-v7a-dev.apk">下载 APK</a>
+              <a class="btn btn-secondary btn-sm" style="flex:1;" data-asset="LunelleRoute-1.3.5-armeabi-v7a-dev.apk" data-bytes="79759142" href="https://github.com/Anking8704/LunelleRoute/releases/download/v1.3.8/LunelleRoute-1.3.5-armeabi-v7a-dev.apk">下载 APK</a>
               <button class="copy-mini" type="button" data-copy="e5aa461045a59f0089b9e21396b6301b9e9ac6fe024b34aaa5273ecba084447a">SHA-256</button>
             </div>
           </div>
@@ -1167,9 +1170,9 @@
               <h4>Android x86_64 模拟器版</h4>
               <span class="pill">84.8 MiB</span>
             </div>
-            <p>适用于 Windows 安卓子系统（WSA）、电脑安卓模拟器与 x86 平板。</p>
+            <p>适合明确支持 x86_64 架构的 Android 模拟器或设备。</p>
             <div class="dl-mini-actions">
-              <a class="btn btn-secondary btn-sm" style="flex:1;" data-asset="LunelleRoute-1.3.5-x86_64-dev.apk" href="https://github.com/Anking8704/LunelleRoute/releases/download/v1.3.8/LunelleRoute-1.3.5-x86_64-dev.apk">下载 APK</a>
+              <a class="btn btn-secondary btn-sm" style="flex:1;" data-asset="LunelleRoute-1.3.5-x86_64-dev.apk" data-bytes="88971036" href="https://github.com/Anking8704/LunelleRoute/releases/download/v1.3.8/LunelleRoute-1.3.5-x86_64-dev.apk">下载 APK</a>
               <button class="copy-mini" type="button" data-copy="0c0cbc989379132c8c021110ca1fa409c0e72389a62609d2294de78dbd8fe612">SHA-256</button>
             </div>
           </div>
@@ -1179,12 +1182,12 @@
         <div class="glass-card verify-strip">
           <div>
             <strong>完整性校验（推荐）</strong>
-            <div style="font-size:13px; color:var(--text-secondary);">下载后可在 Windows PowerShell 中运行以下命令比对指纹：</div>
+            <div style="font-size:13px; color:var(--text-secondary);">在下载目录中打开 PowerShell，运行下方命令，将结果与对应文件的 SHA-256 逐位核对。检查 APK 时请换成实际文件名。</div>
             <code>Get-FileHash .\LunelleRoute-PC-1.3.8-x64-portable.exe -Algorithm SHA256</code>
           </div>
           <div style="display:flex; flex-wrap:wrap; gap:10px;">
             <button class="btn btn-secondary btn-sm" type="button" data-copy="Get-FileHash .\LunelleRoute-PC-1.3.8-x64-portable.exe -Algorithm SHA256">复制校验命令</button>
-            <a class="btn btn-secondary btn-sm" data-asset="SHA256SUMS.txt" href="https://github.com/Anking8704/LunelleRoute/releases/download/v1.3.8/SHA256SUMS.txt" target="_blank" rel="noopener noreferrer">查看 SHA256SUMS.txt</a>
+            <a class="btn btn-secondary btn-sm" href="SHA256SUMS.txt" target="_blank" rel="noopener noreferrer">查看 SHA256SUMS.txt</a>
             <a class="btn btn-ghost btn-sm" href="https://github.com/Anking8704/LunelleRoute/releases/tag/v1.3.8" target="_blank" rel="noopener noreferrer">GitHub Release 页面 ↗</a>
           </div>
         </div>
@@ -1193,59 +1196,50 @@
       <!-- Dual Platform Showcase -->
       <section id="platforms">
         <div class="section-head">
-          <span class="section-tag">跨端一致体验</span>
-          <h2>桌面端与移动端，同一套设计语言与内核标准</h2>
-          <p>无论在电脑写代码、调用 Antigravity / AI Agent，还是在手机上流畅对话，都拥有一致的操作直觉与隐私保护。</p>
-        </div>
-
-        <div class="media-frame">
-          <img src="../assets/dual-platform.png" alt="Lunelle Route Windows 与 Android 双端界面展示" width="1344" height="756" loading="lazy" />
+          <span class="section-tag">版本区别</span>
+          <h2>电脑和手机上分别怎么用？</h2>
+          <p>两端都能读取订阅和本地配置。区别主要在于系统如何接管网络，以及你能为哪些应用单独设置规则。</p>
         </div>
 
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>能力维度</th>
-                <th>Windows PC 版 (v1.3.8)</th>
-                <th>Android 旗舰版 (v1.3.5)</th>
+                <th>常用操作</th>
+                <th>Windows v1.3.8</th>
+                <th>Android v1.3.5</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td>内核引擎</td>
-                <td>Mihomo v1.19.34 · Electron 45.7.0</td>
-                <td>固定版 Mihomo v1.19.34 · 原生 JNI + 16 KiB 对齐</td>
+                <th scope="row">首次运行</th>
+                <td>直接打开便携版，导入配置后先用系统代理。</td>
+                <td>安装匹配的 APK，导入配置，首次连接需要系统 VPN 授权。</td>
               </tr>
               <tr>
-                <td>ISP 静态住宅 IP</td>
-                <td>独立落地库 · 防串 IP 严格模式 · STUN 阻断 · 独立链路出口体检</td>
-                <td>独立落地库 · 按稳定 ID 绑定 · 防串 IP 严格模式 · STUN 阻断</td>
+                <th scope="row">接管方式</th>
+                <td>跟随系统代理的应用可直接使用。TUN 虚拟网卡需要管理员权限。</td>
+                <td>通过 Android 的 VPN 服务接管流量，检查是否与其他 VPN 应用冲突。</td>
               </tr>
               <tr>
-                <td>流量接管</td>
-                <td>系统代理 + Mixed/gVisor/System TUN 双模式</td>
-                <td>原生 Android VpnService + Mixed/gVisor TUN</td>
+                <th scope="row">应用分流</th>
+                <td>按域名和 Windows 进程匹配规则，可针对常用开发工具设置线路。</td>
+                <td>在「应用」中搜索名称或包名，指定直连、阻断、节点或策略组。</td>
               </tr>
               <tr>
-                <td>链式代理</td>
-                <td>原生 dialer-proxy · 自动剥离双层 smux · 容灾回退</td>
-                <td>原生 dialer-proxy · 智能中转/落地排序 · 容灾回退</td>
+                <th scope="row">固定出口</th>
+                <td>在独立落地库中选择出口，用出口体检查看实际链路。</td>
+                <td>在落地库中保存配置，按固定标识绑定所需的出口。</td>
               </tr>
               <tr>
-                <td>AI 场景分流</td>
-                <td>Antigravity / Gemini / AI 全家桶 + Windows 进程规则</td>
-                <td>Gemini / AI 全家桶 + 自定义域名清洗校验</td>
+                <th scope="row">连接监控</th>
+                <td>按进程、域名或命中规则查记录，必要时断开指定连接。</td>
+                <td>需要时打开实时连接抽屉，通过「检测网页」验证当下的连接。</td>
               </tr>
               <tr>
-                <td>隐私 DNS</td>
-                <td>数字 IP DoH 并发引导 + 强制 dns-hijack + Fake-IP 豁免</td>
-                <td>数字 IP DoH 并发引导 + 局域网防泄漏（rcode://name_error）</td>
-              </tr>
-              <tr>
-                <td>测速与监控</td>
-                <td>同入口错峰防限流测速 + 实时连接监控与一键断连</td>
-                <td>同入口错峰测速 + 按需开启实时连接抽屉</td>
+                <th scope="row">问题排查</th>
+                <td>检查当前代理模式、虚拟网卡冲突和 DNS，导出脱敏诊断文本。</td>
+                <td>检查应用策略和节点解析设置。修改后重新连接并应用更改。</td>
               </tr>
             </tbody>
           </table>
@@ -1255,9 +1249,9 @@
       <!-- Quick Start -->
       <section id="quickstart">
         <div class="section-head">
-          <span class="section-tag">3 分钟上手</span>
-          <h2>快速开始使用 Lunelle Route</h2>
-          <p>按照下方三步完成配置，即可获得低延迟、无 DNS 泄漏的稳定连接。</p>
+          <span class="section-tag">快速上手</span>
+          <h2>建立第一次连接</h2>
+          <p>选择你的设备，跟着步骤完成配置。Lunelle Route 本身不提供订阅或节点。</p>
         </div>
 
         <div style="text-align:center;">
@@ -1270,18 +1264,18 @@
         <div id="tab-pc" role="tabpanel" aria-labelledby="pc-guide" class="steps-grid">
           <div class="glass-card step-card">
             <div class="step-num">1</div>
-            <h3>导入订阅并先跑通系统代理</h3>
-            <p>下载双击 <code>LunelleRoute-PC-1.3.8-x64-portable.exe</code>，粘贴 HTTPS 订阅链接或导入本地 YAML，先以默认「系统代理」点击连接验证外网连通。</p>
+            <h3>导入订阅或本地配置</h3>
+            <p>打开 Windows 便携版。粘贴自己的 HTTPS 订阅链接，或导入本地 YAML。更新配置，确认策略组里出现了可用节点。</p>
           </div>
           <div class="glass-card step-card">
             <div class="step-num">2</div>
-            <h3>按需开启 TUN 或链式代理</h3>
-            <p>需要接管终端/游戏/Antigravity 进程时，在设置中点击「以管理员重启并切 TUN」（关闭其他同类代理 TUN 防冲突）；需要纯净 AI 出口时，在链式代理选「高性价比中转 → 纯净落地」。</p>
+            <h3>连接并打开一个网页</h3>
+            <p>选一个节点，使用「系统代理」连接。刷新浏览器里的网页，再到「连接监控」核对网站域名、命中的规则和实际出口。</p>
           </div>
           <div class="glass-card step-card">
             <div class="step-num">3</div>
-            <h3>终端 / Antigravity 代理环境（可选）</h3>
-            <p>未开启 TUN、仅用系统代理时，可在 PowerShell 中快速注入代理环境变量：</p>
+            <h3>需要时再设置终端</h3>
+            <p>如果只有命令行工具没走代理，在当前 PowerShell 窗口设置环境变量。示例中的 <code>7890</code> 要换成实际监听端口。</p>
             <div class="code-block">$env:HTTP_PROXY="http://127.0.0.1:7890"
 $env:HTTPS_PROXY="http://127.0.0.1:7890"
 $env:NO_PROXY="localhost,127.0.0.1,::1"</div>
@@ -1293,18 +1287,22 @@ $env:NO_PROXY="localhost,127.0.0.1,::1"</div>
           <div class="glass-card step-card">
             <div class="step-num">1</div>
             <h3>安装对应架构的 APK</h3>
-            <p>现代手机优先安装 <code>arm64-v8a</code>（体积更小）；不确定 CPU 架构时选择 <code>universal</code> 通用版，安装时允许来源授权。</p>
+            <p>多数手机可以选择 <code>arm64-v8a</code>。不确定处理器架构时，下载 <code>universal</code> 通用版。核对文件来源和校验值后再安装。</p>
           </div>
           <div class="glass-card step-card">
             <div class="step-num">2</div>
-            <h3>导入订阅并执行防限流测速</h3>
-            <p>导入订阅后点击一键测速，软件会自动对同入口服务器做错峰排队测速，优先选择绿色低延迟节点一键连接。</p>
+            <h3>添加配置并连接</h3>
+            <p>在「配置」里添加订阅或本地 YAML。回到「概览」，选好配置后连接。首次连接时，核对系统 VPN 授权提示里的应用名称。</p>
           </div>
           <div class="glass-card step-card">
             <div class="step-num">3</div>
-            <h3>开启隐私 DoH 与链式分流</h3>
-            <p>在设置中按需打开「隐私 DNS（DoH）」与「链式代理」；日常使用保持实时连接日志关闭以节省电量，排障时再临时打开。</p>
+            <h3>检查网页和常用应用</h3>
+            <p>点击「检测网页」，再试一次常用应用。只想改变某个应用的线路时，去「应用」单独设置，然后点「重新连接并应用更改」。</p>
           </div>
+        </div>
+        <div class="guide-more">
+          <a class="btn btn-primary" href="guide/index.html">阅读完整使用指南</a>
+          <a class="read-guide" href="guide/index.html#faq">安装或连接遇到了问题？</a>
         </div>
       </section>
     </div>
@@ -1313,11 +1311,12 @@ $env:NO_PROXY="localhost,127.0.0.1,::1"</div>
   <footer>
     <div class="container footer-inner">
       <div>
-        <strong>Lunelle Route</strong> · 极光峡湾全平台代理客户端 · <code>niefei.work</code><br />
+        <strong>Lunelle Route</strong> · Windows 与 Android 代理客户端 · <code>niefei.work</code><br />
         <span>基于 GNU GPL-3.0 开源发布 · 仅供合规网络加速、科研学习与跨区域开发测试使用</span>
       </div>
       <div class="footer-links">
         <a href="../index.html">Niefei 首页</a>
+        <a href="guide/index.html">使用指南</a>
         <a href="https://github.com/Anking8704/LunelleRoute" target="_blank" rel="noopener noreferrer">开源仓库</a>
         <a href="https://github.com/Anking8704/LunelleRoute/releases/tag/v1.3.8" target="_blank" rel="noopener noreferrer">Release v1.3.8</a>
         <a href="https://github.com/Anking8704/LunelleRoute/issues" target="_blank" rel="noopener noreferrer">反馈问题</a>
@@ -1343,7 +1342,8 @@ $env:NO_PROXY="localhost,127.0.0.1,::1"</div>
       function applyTheme(mode, persist) {
         const effective = resolveTheme(mode);
         root.setAttribute('data-theme', effective);
-        themeLabel.textContent = effective === 'dark' ? '极光浅昼' : '极夜峡湾';
+        themeLabel.textContent = effective === 'dark' ? '切换浅色' : '切换深色';
+        themeToggle.setAttribute('aria-label', themeLabel.textContent + '模式');
         if (persist) {
           try { localStorage.setItem('lunelle-site-theme', effective); } catch (_) {}
         }
@@ -1373,54 +1373,10 @@ $env:NO_PROXY="localhost,127.0.0.1,::1"</div>
         ctaWin.classList.add('btn-secondary');
         ctaAndroid.classList.remove('btn-secondary');
         ctaAndroid.classList.add('btn-primary');
-        osHint.textContent = '已检测到当前为 Android 设备 · 已为你高亮推荐 arm64-v8a 旗舰安装包';
+        osHint.textContent = 'Android 手机通常选 arm64，拿不准可选通用版。';
       } else if (/Windows/i.test(ua)) {
-        osHint.textContent = '已检测到当前为 Windows 设备 · 推荐直接下载单文件免安装便携版 v1.3.8';
+        osHint.textContent = 'Windows 便携版适用于 x64 电脑，下载后可以直接运行。';
       }
-
-      const GH_BASE = 'https://github.com/Anking8704/LunelleRoute/releases/download/v1.3.8/';
-      const DL_SOURCES = {
-        github: {
-          title: '当前下载通道：GitHub 直连',
-          desc: '从项目 Release 下载。连接不稳定时可切换第三方镜像。',
-          build: asset => GH_BASE + asset
-        },
-        cn: {
-          title: '当前下载通道：备用镜像',
-          desc: '由 hk.gh-proxy.org 转发。下载后请对照本页列出的 SHA-256 核验文件。',
-          build: asset => 'https://hk.gh-proxy.org/' + GH_BASE + asset
-        }
-      };
-      const dlSourceBtns = document.querySelectorAll('[data-dl-source]');
-      const dlSourceTitle = document.getElementById('dlSourceTitle');
-      const dlSourceDesc = document.getElementById('dlSourceDesc');
-      function applyDownloadSource(key, notify) {
-        const src = DL_SOURCES[key] || DL_SOURCES.github;
-        document.querySelectorAll('a[data-asset]').forEach(function (a) {
-          const asset = a.getAttribute('data-asset');
-          if (asset) a.setAttribute('href', src.build(asset));
-        });
-        if (dlSourceTitle) dlSourceTitle.textContent = src.title;
-        if (dlSourceDesc) dlSourceDesc.textContent = src.desc;
-        dlSourceBtns.forEach(function (b) {
-          const on = b.getAttribute('data-dl-source') === key;
-          b.classList.toggle('active', on);
-          b.setAttribute('aria-pressed', String(on));
-        });
-        try { localStorage.setItem('lunelle-dl-source', key); } catch (_) {}
-        if (notify) showToast('已切换下载通道：' + (key === 'github' ? 'GitHub 直连' : '备用镜像'));
-      }
-      let savedDlSource = 'github';
-      try {
-        const s = localStorage.getItem('lunelle-dl-source');
-        if (s === 'cn' || s === 'github') savedDlSource = s;
-      } catch (_) {}
-      applyDownloadSource(savedDlSource, false);
-      dlSourceBtns.forEach(function (b) {
-        b.addEventListener('click', function () {
-          applyDownloadSource(b.getAttribute('data-dl-source'), true);
-        });
-      });
 
       // Tabs
       const tabBtns = document.querySelectorAll('.tab-btn');

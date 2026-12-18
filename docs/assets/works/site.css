@@ -112,9 +112,14 @@ h2{font-size:clamp(27px,2.16vw,32px);line-height:1.35;letter-spacing:-.025em;fon
 .software h3{font-size:clamp(24px,2.02vw,30px);line-height:1.23;font-weight:715;letter-spacing:-.034em;margin:19px 0 6px}
 .software h3 a:after{content:"";position:absolute;inset:0}
 .software:has(h3 a:focus-visible){outline:3px solid var(--accent);outline-offset:4px}
-.software p{font-size:clamp(14px,1.06vw,16px);line-height:1.6;color:#344e6e;max-width:18em;font-weight:500}
+.software p{font-size:clamp(14px,1.06vw,16px);line-height:1.6;color:#344e6e;max-width:18em;font-weight:500;text-wrap:balance}
 .route p{color:#e0eeff}
-.platforms{margin-top:auto;padding-top:27px;gap:17px}
+.card-links{display:flex;gap:20px;flex-wrap:wrap;margin:4px 0 2px}
+.card-links a{position:relative;display:inline-flex;align-items:center;gap:6px;min-height:44px;color:inherit;font-size:14px;font-weight:640}
+.card-links a:after{content:"";width:6px;height:6px;border-top:1.5px solid currentColor;border-right:1.5px solid currentColor;transform:rotate(45deg);transition:transform .2s var(--ease)}
+.card-links a:hover{text-decoration:underline;text-underline-offset:4px}
+.card-links a:hover:after{transform:translateX(2px) rotate(45deg)}
+.platforms{margin-top:auto;padding-top:10px;gap:17px}
 .platforms span{gap:7px;font-size:13px;font-weight:570}
 .card-action{position:absolute;bottom:23px;right:25px;display:grid;place-items:center;width:44px;height:44px;background:#fffffff0;color:#102744;border-radius:50%;font-size:17px;box-shadow:0 6px 18px #041f4d1a;transition:background .22s,color .22s,transform .22s}
 .card-action:hover,.card-action:focus-visible{background:#155fe7;color:white}
@@ -151,7 +156,12 @@ footer{border-top:1px solid var(--line)}
 .intro h1{font-size:clamp(42px,5vw,72px);line-height:1.15;letter-spacing:-.04em}
 .intro img{width:clamp(52px,5vw,72px);height:auto}
 .product p{max-width:min(48%,510px);margin-top:24px;line-height:1.85;font-size:18px}
-#download{margin:29px 0 9px;flex-wrap:wrap;gap:16px;font-size:14px;font-weight:550}
+#download{margin:27px 0 10px;flex-wrap:wrap;gap:12px;font-size:14px;font-weight:550}
+.download-meta{font-size:14px;font-weight:560;font-variant-numeric:tabular-nums}
+#relay-note{font-size:13px;color:#3d5675;line-height:1.7;margin:5px 0 2px;max-width:min(52%,480px);text-wrap:pretty}
+[data-theme=dark] #relay-note{color:#c0d6ed}
+[data-theme=dark] #download .secondary{background:#203c61;color:#eaf3ff;box-shadow:inset 0 0 0 1px #6284ac}
+[data-theme=dark] #download .secondary:hover{background:#2a4a70}
 .checksum{max-width:min(50%,520px);font-size:14px}
 summary{cursor:pointer;line-height:44px;font-weight:540;list-style-position:inside;width:fit-content}
 summary:hover{color:var(--accent)}
@@ -201,7 +211,8 @@ kbd{font:13px var(--mono);padding:2px 5px;color:var(--ink);background:var(--wash
   .platforms span{font-size:12px}
   .product p,.checksum{max-width:55%}
   .product p{font-size:16px}
-  .product #download{align-items:flex-start;flex-direction:column;gap:12px}
+  .product #download{gap:10px}
+  #download .btn{padding-inline:16px}
   .feature-row{grid-template-columns:1fr;gap:32px}
   .preview{grid-row:1}
 }
@@ -238,7 +249,7 @@ kbd{font:13px var(--mono);padding:2px 5px;color:var(--ink);background:var(--wash
   .software .landscape{object-position:67% 23%}
   .software h3{margin-top:16px;font-size:23px}
   .software p{font-size:13px}
-  .platforms{padding-top:21px}
+  .platforms{padding-top:9px}
   .updates{padding:14px 0 30px}
   .updates ul{margin-top:16px}
   .updates .ico{display:none}
@@ -256,7 +267,7 @@ kbd{font:13px var(--mono);padding:2px 5px;color:var(--ink);background:var(--wash
   .intro{margin-top:116px;gap:12px}
   .intro img{width:50px}
   .intro h1{font-size:40px}
-  .product p,.checksum{max-width:none}
+  .product p,.checksum,#relay-note{max-width:none}
   .product p{margin-top:18px}
   .product #download{margin-top:22px}
   #download .btn{width:100%}

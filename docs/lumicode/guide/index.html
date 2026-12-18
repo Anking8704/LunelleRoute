@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN" data-type="software">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LumiCode 使用指南 · Niefei Works</title>
+  <meta name="description" content="从首次启动到交付一次修改，了解模型连接、悬浮小窗、子代理分工、对话管理和代码检查。">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <meta property="og:title" content="LumiCode 使用指南">
+  <meta property="og:description" content="从首次启动到交付一次修改，了解模型连接、悬浮小窗、子代理分工、对话管理和代码检查。">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://niefei.work/lumicode/guide/">
+  <meta property="og:image" content="https://niefei.work/assets/works/tour/workspace.png">
+  <link rel="canonical" href="https://niefei.work/lumicode/guide/">
+  <link rel="icon" href="../../assets/works/lumicode.png">
+  <link rel="stylesheet" href="../../assets/works/site.css">
+  <link rel="stylesheet" href="../../assets/works/tour.css">
+  <script src="../../assets/works/site.js"></script>
+  <script src="../../assets/works/tour.js" defer></script>
+</head>
+<body id="home">
+  <a class="skip" href="#main">跳到主要内容</a>
+  <header class="site-head">
+    <div class="wrap bar">
+      <a class="wordmark" href="../../index.html" aria-label="Niefei 首页">
+        <img src="../../assets/works/plane.svg" width="38" height="34" alt="">Niefei
+      </a>
+      <nav id="navigation" aria-label="主导航">
+        <a href="../../index.html#home">首页</a>
+        <a href="../../index.html#software" aria-current="true">软件作品</a>
+        <a href="../../index.html#updates">更新日志</a>
+      </nav>
+      <div class="utilities">
+        <button type="button" class="square theme" aria-label="切换深色模式" hidden><svg class="ico i-moon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z"/></svg><svg class="ico i-sun" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
+        <a href="https://github.com/Anking8704" target="_blank" rel="noopener noreferrer" class="github" aria-label="GitHub 个人主页（新窗口）"><svg class="ico i-github" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" fill="currentColor" d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.16 1.18a10.9 10.9 0 0 1 5.76 0c2.19-1.49 3.16-1.18 3.16-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.07.78 2.15 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg><span>GitHub</span><svg class="ico i-diag" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+        <button type="button" class="square menu" aria-label="导航菜单" aria-controls="navigation" aria-expanded="false" hidden><svg class="ico i-menu" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg><svg class="ico i-close" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m5 5 14 14M19 5 5 19"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap" id="main">
+    <div class="guide-path">
+      <a href="../../index.html#software">软件作品</a><span aria-hidden="true">/</span>
+      <a href="../index.html"><img src="../../assets/works/lumicode.png" alt="" width="23" height="23">LumiCode</a><span aria-hidden="true">/</span>
+      使用指南
+    </div>
+    <div class="doc-head">
+      <h1>LumiCode 使用指南</h1>
+      <p>适用于 Windows x64 独立版 v0.1.17。跟着一个下载页改造示例，完成模型连接、任务分工和代码检查。</p>
+    </div>
+    <div class="doc">
+      <aside class="doc-nav" aria-label="本页目录" id="contents">
+        <a href="#install">下载安装</a>
+        <a href="#setup">首次启动</a>
+        <a href="#example">第一个项目</a>
+        <a href="#mini">悬浮小窗</a>
+        <a href="#collaboration">模型与子代理</a>
+        <a href="#inspect">进度与资源</a>
+        <a href="#review">文件与测试</a>
+        <a href="#everyday">预览、语音与定时任务</a>
+        <a href="#faq">常见问题</a>
+        <a href="../index.html#download">返回下载区</a>
+      </aside>
+      <article aria-label="LumiCode 使用指南">
+        <section id="install">
+          <h2>安装前先认准文件</h2>
+          <p>从<a href="../index.html#download">下载区</a>取得 <code>LumiCode-0.1.17-x64.exe</code>，文件大小为 232.2 MiB。它是独立安装包，无需提前安装 T3 Code。</p>
+          <p>首选 GitHub 直连。如果速度慢，点「国内备用下载」。备用线路由第三方 hk.gh-proxy.org 转发，网页会显示进度，文件大小和 SHA-256 都匹配后，点「保存安装包」。下载时请保留这个标签页。</p>
+          <h3>如何手动核对文件</h3>
+          <p>当前安装包未做代码签名。在安装包所在文件夹打开 PowerShell，执行下面的命令。把结果和<a href="https://github.com/Anking8704/LumiCode/releases/download/v0.1.17/LumiCode-0.1.17-x64.exe.sha256">正式版校验文件</a>逐位比对。两者不一致时请勿运行。</p>
+          <div class="sample"><p>Get-FileHash -Algorithm SHA256 -LiteralPath .\LumiCode-0.1.17-x64.exe</p><button type="button" hidden>复制命令</button><span role="status" class="copy-result"></span></div>
+        </section>
+        <section id="setup">
+          <h2>跟着向导选语言、模型和子代理</h2>
+          <ol>
+            <li><strong>先选界面语言。</strong>选「中文（简体）」或跟随系统，点「选择模型」。</li>
+            <li><strong>连接自己的模型服务商。</strong>找到已安装的工具或添加智能体，根据服务商要求登录。状态变为「就绪」后，选择新会话的默认模型。</li>
+            <li><strong>决定要不要协作。</strong>初次尝试可以保持关闭，先用一个模型完成任务。想把测试、审查分出去时，再打开「多智能体协作」。</li>
+          </ol>
+          <div data-gallery>
+            <div class="shot-buttons" role="group" aria-label="首次启动向导截图" hidden>
+              <button type="button" aria-pressed="true" aria-controls="lang-shot">语言</button>
+              <button type="button" aria-pressed="false" aria-controls="model-shot">服务商与模型</button>
+              <button type="button" aria-pressed="false" aria-controls="agents-shot">子代理</button>
+            </div>
+            <a class="screen" href="../../assets/works/tour/language.png" id="lang-shot" data-shot target="_blank" rel="noopener"><img src="../../assets/works/tour/language.png" width="1320" height="820" loading="lazy" alt="第一步，在欢迎界面选择简体中文，可放大查看"></a>
+            <a class="screen" href="../../assets/works/tour/model.png" id="model-shot" data-shot target="_blank" rel="noopener" hidden><img src="../../assets/works/tour/model.png" width="1320" height="820" loading="lazy" alt="第二步，确认服务商就绪，并为新会话选择默认模型，可放大查看"></a>
+            <a class="screen" href="../../assets/works/tour/subagents.png" id="agents-shot" data-shot target="_blank" rel="noopener" hidden><img src="../../assets/works/tour/subagents.png" width="1320" height="820" loading="lazy" alt="第三步，选择子代理协作选项并按需查找已有项目，可放大查看"></a>
+          </div>
+          <p>已经点了「跳过设置」也没关系。在「设置 → 通用」里可以重新选择语言和默认模型，进入「管理服务商」登录，或打开「配置子代理」。界面里的模型名称仅作演示，可用选项取决于你的账号和连接环境。</p>
+        </section>
+        <section id="example">
+          <h2>先让模型读懂项目，再动手</h2>
+          <p>打开存放项目的文件夹，新建会话。先检查当前目录和 Git 分支，再说明你想改哪里、哪些行为必须保留，以及用什么方法验收。</p>
+          <h3>可以直接试的第一条消息</h3>
+          <div class="sample"><p>先阅读项目的页面结构，找到下载按钮和版本信息在哪里生成。请列出相关文件、可能受影响的页面和你的测试方法，等我确认后再改。</p><button type="button" hidden>复制示例</button><span role="status" class="copy-result"></span></div>
+          <h3>确认范围后再发第二条</h3>
+          <div class="sample"><p>保留现有下载地址，在旁边增加一个备用下载入口。手机上两个按钮都要容易点到。请检查文件校验失败和中途取消的情况，并列出实际跑过的测试。</p><button type="button" hidden>复制示例</button><span role="status" class="copy-result"></span></div>
+          <p>知道具体文件时，用 <kbd>@</kbd> 引用。要解释排版问题，可以添加截图。<kbd>$</kbd> 打开可用技能，<kbd>/</kbd> 查看命令。发给模型前，请确认附件和引用里没有需要保密的内容。</p>
+        </section>
+        <section id="mini">
+          <h2>离开工作台后继续回复</h2>
+          <p>点输入框旁的「小窗」，或在应用中按 <span class="keycap"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd></span>。当前会话的草稿会保留。小窗顶部有几项常用操作。</p>
+          <ul>
+            <li><strong>切换会话。</strong>在不展开工作台的情况下切到另一项任务，再回来继续原来的草稿。</li>
+            <li><strong>置顶。</strong>点图钉，让小窗留在文档或编辑器上面。再点一次取消置顶。</li>
+            <li><strong>收起消息。</strong>只留输入框。要补看上一轮回复时，点箭头展开并向上滚动。</li>
+            <li><strong>还原窗口。</strong>需要审查文件、更换项目或查看详细进度时，点右上角展开图标。</li>
+          </ul>
+          <a class="jump" href="../index.html#mini">对照小窗的两种显示状态</a>
+        </section>
+        <section id="collaboration">
+          <h2>用同一个模型安排两种职责</h2>
+          <p>主智能体负责理解你的要求、决定如何拆分和汇总结果。子代理是它在需要时可以调用的帮手。打开协作只表示允许分工，不保证每条消息都会开启多个任务。</p>
+          <ol>
+            <li>点输入框「协作」旁的箭头，或进入「设置 → 通用 → 子代理」。</li>
+            <li>选择一个支持多档推理强度的模型，选 <strong>Medium</strong>，填入「补手机布局和按钮交互测试」，点「添加当前模型」。</li>
+            <li>在已添加的模型旁点「新增强度」，选 <strong>High</strong>，填入「审查文件校验和网络中断处理」。</li>
+            <li>确认要参与的两行都已启用，点「完成」。回到输入框打开「协作」，发送任务时明确测试和审查各自的范围。</li>
+          </ol>
+          <a class="screen dialog-shot" href="../../assets/works/tour/roles.png" target="_blank" rel="noopener"><img width="1320" height="820" src="../../assets/works/tour/roles.png" loading="lazy" alt="两个推理强度的分工设置示例，可放大查看"></a>
+          <p>名单根据当前设备和环境保存。服务商暂时不可用、模型不再支持某档强度或该行已关闭时，这项配置会被跳过。如果要让主智能体独自完成，请直接关闭「协作」。减少可用条目和关闭协作是两个不同操作。</p>
+          <p>子代理可能额外消耗模型额度。只改一段文案时通常用主模型就够了。已经在运行的子任务需要单独查看和处理。</p>
+        </section>
+        <section id="inspect">
+          <h2>从会话、任务和电脑负载找原因</h2>
+          <h3>任务到底进行到哪里了</h3>
+          <p>先在「工作中」找到对应会话。右侧详情会显示模型、服务商和运行状态。如果模型提供任务列表，还能看到已完成数量和下一步。点开会话关系，可以回到主任务或查看子任务。</p>
+          <h3>对话太长，怎么找回结论</h3>
+          <p>点提问大纲，按你发过的问题定位到对应轮次。需要核对命令和修改过程时展开工具活动，回顾结论时把它收起来。</p>
+          <h3>看到几个百分比，分别代表什么</h3>
+          <ul>
+            <li><strong>上下文。</strong>看当前对话占用了多少模型输入空间。长任务可以先整理结论，再开新会话接着做。</li>
+            <li><strong>用量。</strong>模型服务商提供额度信息时，才会出现对应的用量和时间窗口。输入、输出词元数也取决于服务商返回的数据。</li>
+            <li><strong>设备。</strong>CPU、内存和磁盘反映的是执行任务的那台电脑。如果机器明显变慢，可以把并行构建和测试改成串行，再观察可用内存。</li>
+          </ul>
+        </section>
+        <section id="review">
+          <h2>确认改动，再决定是否提交</h2>
+          <p>在右侧「更改」核对实际修改的文件。先看有没有碰到范围以外的目录，再对照任务要求逐段查看差异。点「在编辑器中打开」可以去熟悉的编辑器里细看。</p>
+          <p>在内置终端运行项目已有的测试命令。重复使用的开发服务器启动、检查或构建命令可以加入项目脚本。若要同时比较两个方案，可以在 Git 项目中使用单独的工作树，切换前先确认当前工作目录和分支。</p>
+          <p>如果弹出执行授权，先看清要运行的命令和目录。完成修改、通过测试、提交代码和对外发布是不同的步骤，可以分别要求模型汇报结果。</p>
+        </section>
+        <section id="everyday">
+          <h2>用好日常工具</h2>
+          <h3 id="preview">在网页上标注要改的地方</h3>
+          <ol>
+            <li>在项目里运行已有的开发脚本。打开预览，从「本地服务器」中选择正在运行的地址，也可以直接输入网址。</li>
+            <li>点「标注预览」，选中元素或画出一个区域。例如在下载页圈出手机上挤成两行的按钮，说明你希望怎样排列。</li>
+            <li>核对会话里附带的截图和文字，确认没有私人信息再发送。完成后，回到同一个页面检查结果。需要边看边改时，可以让预览悬浮在聊天上方。</li>
+          </ol>
+          <div class="sample"><p>请看截图中圈出的两个按钮。宽度不足时保留完整的按钮名称，改成上下排列。不要改变两个按钮原来的下载地址。请分别检查手机和桌面布局。</p><button type="button" hidden>复制示例</button><span role="status" class="copy-result"></span></div>
+          <h3 id="voice">用语音输入较长的需求</h3>
+          <p>在「设置 → 更多设置 → 语音」中检查麦克风和转写位置。初次使用时按提示下载语音模型，确认音频会在哪台设备或哪个环境上处理。回到输入区，启动语音输入，结束后检查文件名和命令再发送。</p>
+          <p>遇到容易听错的专有名词，可以把正确写法和常见误写放进「项目词典」。需要在同一环境的多个项目中使用时，再考虑「共享词典」。词典可能供其他使用者共用，请不要放入密码或密钥。</p>
+          <h3 id="schedule">每周整理一次项目改动</h3>
+          <p>打开「设置 → 更多设置 → 定时任务」，点「新建任务」。选好运行环境、项目和模型，决定使用现有工作目录还是新建工作树。写明检查范围、时间安排和希望得到的结果。</p>
+          <div class="sample"><p>阅读当前分支最近七天的提交记录，按新增功能、问题修复和需要我确认的事项整理周报。每条附上对应的提交标识。只输出草稿，不修改文件，也不对外发送。</p><button type="button" hidden>复制示例</button><span role="status" class="copy-result"></span></div>
+          <p>保存后可以用「立即运行」试一次，在侧栏找到运行生成的会话。到达计划时间时，所选环境需要保持运行。每次调用模型都可能消耗账户额度。</p>
+          <h3 id="archive">找回已经归档的讨论</h3>
+          <p>在侧栏打开会话菜单，选择归档。之后打开设置，搜索「已归档会话」，按标题找到原来的记录，选择「取消归档」即可继续。需要保留讨论时请使用归档，删除操作可能同时影响关联的任务。</p>
+        </section>
+        <section id="faq">
+          <h2>常见问题</h2>
+          <details><summary>安装包里包含付费模型额度吗？</summary><p>需要连接自己的服务商。可使用的模型、推理强度和计费方式以服务商和你的账号为准。</p></details>
+          <details><summary>为什么没有「新增强度」或无法再添加？</summary><p>先确认模型支持多种推理强度，再看可选档位是否已经全部添加。每种组合已有独立开关，不需要重复创建。</p></details>
+          <details><summary>想让一个项目使用不同的模型，怎么办？</summary><p>通用设置里的默认模型用于新会话。你还可以在项目设置里单独选择，或在输入框的模型菜单里切换当前会话使用的模型。</p></details>
+          <details><summary>模型列表为空，能继续设置吗？</summary><p>可以先跳过。之后到「设置 → 模型服务商」检查工具安装状态和登录情况，再回到「通用」选择模型。只读连接或组织策略也可能限制更改默认模型。</p></details>
+          <details><summary>可以让任务完成时提醒我吗？</summary><p>在「设置 → 通用 → 通知」中调整会话通知，确认系统允许 LumiCode 发送通知。需要保持此设备上的应用运行。</p></details>
+          <details><summary>下载了文件却找不到它？</summary><p>先看浏览器的下载列表。备用线路需要等网页完成校验，看到「校验通过」后要点「保存安装包」。如果提示校验失败，请重新从正式发布页下载。</p></details>
+        </section>
+        <div class="related">
+          <a class="jump" href="../index.html">回到 LumiCode 介绍页</a>
+          <a class="jump" href="../index.html#download">选择安装包</a>
+        </div>
+      </article>
+    </div>
+  </main>
+  <footer>
+    <div class="wrap foot">
+      <span>© 2026 Niefei Works</span>
+      <a href="#home">返回顶部</a>
+    </div>
+  </footer>
+</body>
+</html>

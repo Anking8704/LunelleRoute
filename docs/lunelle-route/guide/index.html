@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN" data-type="software">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lunelle Route 使用指南 · Niefei Works</title>
+  <meta name="description" content="选择适合设备的版本，了解怎样导入自己的配置、验证连接、设置应用规则，并根据测试结果排查问题。">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <meta property="og:title" content="Lunelle Route 使用指南">
+  <meta property="og:description" content="选择适合设备的版本，了解怎样导入自己的配置、验证连接、设置应用规则，并根据测试结果排查问题。">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://niefei.work/lunelle-route/guide/">
+  <meta property="og:image" content="https://niefei.work/assets/works/tour/route-connections.png">
+  <link rel="canonical" href="https://niefei.work/lunelle-route/guide/">
+  <link rel="icon" href="../../assets/works/lunelle.png">
+  <link rel="stylesheet" href="../../assets/works/site.css">
+  <link rel="stylesheet" href="../../assets/works/tour.css">
+  <script src="../../assets/works/site.js"></script>
+  <script src="../../assets/works/tour.js" defer></script>
+</head>
+<body id="home">
+  <a class="skip" href="#main">跳到主要内容</a>
+  <header class="site-head">
+    <div class="wrap bar">
+      <a class="wordmark" href="../../index.html" aria-label="Niefei 首页">
+        <img src="../../assets/works/plane.svg" width="38" height="34" alt="">Niefei
+      </a>
+      <nav id="navigation" aria-label="主导航">
+        <a href="../../index.html#home">首页</a>
+        <a href="../../index.html#software" aria-current="true">软件作品</a>
+        <a href="../../index.html#updates">更新日志</a>
+      </nav>
+      <div class="utilities">
+        <button type="button" class="square theme" aria-label="切换深色模式" hidden><svg class="ico i-moon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z"/></svg><svg class="ico i-sun" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
+        <a href="https://github.com/Anking8704" target="_blank" rel="noopener noreferrer" class="github" aria-label="GitHub 个人主页（新窗口）"><svg class="ico i-github" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" fill="currentColor" d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.16 1.18a10.9 10.9 0 0 1 5.76 0c2.19-1.49 3.16-1.18 3.16-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.07.78 2.15 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg><span>GitHub</span><svg class="ico i-diag" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+        <button type="button" class="square menu" aria-label="导航菜单" aria-controls="navigation" aria-expanded="false" hidden><svg class="ico i-menu" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg><svg class="ico i-close" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m5 5 14 14M19 5 5 19"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap" id="main">
+    <div class="guide-path">
+      <a href="../../index.html#software">软件作品</a><span aria-hidden="true">/</span>
+      <a href="../index.html"><img src="../../assets/works/lunelle.png" alt="" width="23" height="23">Lunelle Route</a><span aria-hidden="true">/</span>
+      使用指南
+    </div>
+    <div class="doc-head">
+      <h1>Lunelle Route 使用指南</h1>
+      <p>适用于 Windows v1.3.8 与 Android v1.3.5。先准备好你有权使用的订阅或本地配置。客户端本身不提供节点或网络订阅。</p>
+    </div>
+    <div class="doc">
+      <aside class="doc-nav" aria-label="本页目录" id="contents">
+        <a href="#version">选择版本</a>
+        <a href="#windows">Windows 上手</a>
+        <a href="#android">Android 上手</a>
+        <a href="#rules">模式与分流</a>
+        <a href="#tests">测速与监控</a>
+        <a href="#dns">DNS 与诊断</a>
+        <a href="#faq">常见问题</a>
+        <a href="../index.html#download">返回下载区</a>
+      </aside>
+      <article aria-label="Lunelle Route 使用指南">
+        <section id="version">
+          <h2>先选适合设备的安装包</h2>
+          <p>两个平台独立更新，版本号不必相同。Windows 版是便携程序，Android 版有四个安装包。在<a href="../index.html#download">下载区</a>选择与设备匹配的文件即可。</p>
+          <dl class="device-list">
+            <div><dt>Windows x64</dt><dd>Windows 10 1809 及以上的 64 位电脑或 Windows 11 x64。下载便携版 <code>.exe</code>，保存在常用目录中运行。</dd></div>
+            <div><dt>Android arm64-v8a</dt><dd>多数较新的 Android 手机用这个版本。与通用版相比，下载体积更小。</dd></div>
+            <div><dt>Android universal</dt><dd>不确定处理器架构时优先选通用版。它包含多种架构，文件也更大。</dd></div>
+            <div><dt>Android armeabi-v7a</dt><dd>用于仍采用 32 位 ARM 的设备。请同时确认系统版本达到 Android 10。</dd></div>
+            <div><dt>Android x86_64</dt><dd>只在模拟器或设备明确报告支持 x86_64 时选择。</dd></div>
+          </dl>
+          <p>Android 版要求 Android 10 及以上。如果浏览器下载中断，可以改用「国内备用」。等网页核对文件大小和 SHA-256 后，点击「保存安装包」。手动校验时请按完整文件名在<a href="../SHA256SUMS.txt">校验清单</a>中找到对应的一行。</p>
+        </section>
+        <section id="windows">
+          <h2>在电脑上验证第一次连接</h2>
+          <ol>
+            <li><strong>导入配置。</strong>粘贴自己的 HTTPS 订阅地址，或选择本地 Clash / Mihomo YAML 文件。更新后检查策略组里是否出现预期的节点。</li>
+            <li><strong>先用系统代理。</strong>选择一个节点并连接，打开一个你平时使用、能跟随系统代理的浏览器，访问目标网站。</li>
+            <li><strong>对照连接记录。</strong>打开「连接监控」，重新加载页面。查看应用、域名、命中的规则和实际出口，确认这次访问用的是预期线路。</li>
+          </ol>
+          <a class="screen" href="../../assets/works/tour/route-profiles.png" target="_blank" rel="noopener"><img src="../../assets/works/tour/route-profiles.png" width="1220" height="790" loading="lazy" alt="Windows 订阅配置的导入入口和设为当前按钮，点击查看原图"></a>
+          <p>图中的「工作示例」是当前配置。再导入一份配置时，给它取个好认的名字，点「设为当前」即可切换。每份配置都可能有不同的规则和节点。</p>
+          <h3 id="tun">什么情况下才需要虚拟网卡</h3>
+          <p>如果浏览器能连接，但某个命令行工具或桌面应用没有出现在连接记录里，先确认那个程序是否读取系统代理。需要让更多程序通过虚拟网卡时，再考虑 TUN。Windows 上启用 TUN 需要管理员权限，同类虚拟网卡也可能发生冲突。</p>
+          <p>如果只需要设置某个终端，先核对软件中的监听端口，再用<a href="../index.html#tab-pc">Windows 快速上手</a>里的 PowerShell 示例。环境变量只影响当前终端以及从它启动的程序，并且需要该程序支持这些变量。</p>
+        </section>
+        <section id="android">
+          <h2>在手机上导入配置并连接</h2>
+          <ol>
+            <li>进入「配置」，添加自己的 HTTPS 订阅或本地 YAML。给配置取一个容易辨认的名称，便于区分多个工作环境。</li>
+            <li>回到「概览」，选择配置并连接。首次启动会弹出 Android 系统 VPN 授权窗口，核对应用名称和提示后再决定是否允许。</li>
+            <li>运行「检测网页」，再打开实际要使用的应用。看到「VPN 已启动」说明本地隧道已经建立，网页检测和应用实际访问结果才能反映下一段连接是否正常。</li>
+          </ol>
+          <h3>改完设置什么时候生效</h3>
+          <p>手动切换当前策略组的节点可以立即生效。变更应用策略、DNS 或切换配置后，使用「重新连接并应用更改」，再发起一次新的请求。</p>
+          <h3>剩余流量从哪里来</h3>
+          <p>订阅服务返回额度和到期日时，配置页会显示相应数据。更新订阅可以刷新这些信息。本地 YAML 没有订阅响应头，看到「剩余额度未提供」不等于额度已经用完。</p>
+        </section>
+        <section id="rules">
+          <h2>先决定哪些应用需要使用哪条线路</h2>
+          <p><strong>规则模式</strong>按配置匹配不同请求，适合同时处理多种任务。<strong>全局模式</strong>使用统一选择的出口。<strong>直连模式</strong>适合临时对照当前网络表现。模式切换后，请新开一次请求再检查结果。</p>
+          <h3>给一个应用单独设规则</h3>
+          <p>在 Android 的「应用」页按名称或包名搜索。可选跟随配置、直连、阻断，或者配置里的策略组及静态节点。应用策略保存在当前配置下，优先于订阅规则。共享同一 Android UID 的应用也会共用该项设置。</p>
+          <h3>按场景分流</h3>
+          <p>Windows 端可以结合域名和进程规则识别指定的开发工具。Android 的 Gemini 分流还涉及承载它的 Google 应用。启用后应检查相关应用的其他流量是否也按预期路由。</p>
+          <h3>让浏览器和编辑器分开走</h3>
+          <p>下面用 Windows 上一份已有「默认线路」和「开发工具」两个策略组的配置举例。策略组的名称和匹配规则由你的配置决定。</p>
+          <ol>
+            <li>在「节点与策略组」中选中「默认线路」，点「测全部延迟」。选中线路 C 后，组名下方应显示「当前：线路 C」。</li>
+            <li>切到「开发工具」，选中线路 A。切回第一个组，确认原先的选择还在。</li>
+            <li>重新打开一个文档页面，再让编辑器发起一次请求。去<a href="#connections">连接监控</a>检查两次访问是否按配置匹配了不同的组。</li>
+          </ol>
+          <a class="screen" href="../../assets/works/tour/route-nodes.png" target="_blank" rel="noopener"><img src="../../assets/works/tour/route-nodes.png" width="1220" height="790" loading="lazy" alt="节点与策略组页面中两个组分别选中线路 C 和线路 A，点击查看原图"></a>
+          <h3 id="chain">中转和落地有什么区别</h3>
+          <p>链式连接中，中转负责第一段连接，落地决定最终出口。只有需要特定出口时才有必要增加这一段。两段都可能影响耗时和稳定性，判断时要比较完整链路的实际表现。</p>
+          <p>如果已经有固定出口，把它单独添加到落地库，再在链式代理中选择中转和落地。订阅更新后，可以继续使用单独保存的出口。需要固定出口的任务可以开启「防串 IP 严格模式」。这样一旦落地不可用，对应连接就会中断，排查时请同时检查两段线路。</p>
+        </section>
+        <section id="tests">
+          <h2>用测试结果判断慢在哪一段</h2>
+          <dl class="device-list">
+            <div><dt>批量测延迟</dt><dd>先快速比较多条线路的响应时间。共用入口的节点会错峰测试。延迟低不代表下载大文件一定更快。</dd></div>
+            <div><dt>完整线路测试</dt><dd>Android 可对选中节点单独测试。完整测试会传输约 4 MiB 下载数据和 2 MiB 上传数据，使用移动网络时请留意流量。</dd></div>
+            <div><dt>网页检测</dt><dd>检查当前链路能否完成一次网页请求。测试成功后仍应再试真正要访问的服务，二者的网络路径可能不同。</dd></div>
+            <div><dt>连接监控</dt><dd>在电脑端按进程、域名和命中规则查看记录。手机端需要排查时再打开实时连接抽屉，用完后可以关闭。</dd></div>
+          </dl>
+          <p>比较两条线路时，保持设备、网络和测试目标不变，每次只改一个选项。Wi-Fi 切换成移动网络后，请重新测试。</p>
+          <h3 id="connections">换了节点，为什么请求还走原来的线路？</h3>
+          <p>接着看前面的例子。图中第一条记录来自浏览器 <code>msedge.exe</code>，走「默认线路 → 线路 C」。第二条来自编辑器 <code>Code.exe</code>，走「开发工具 → 线路 A」。旁边的「规则」能帮你判断为什么匹配到这一组。截图使用示例域名和数据。</p>
+          <a class="screen" href="../../assets/works/tour/route-connections.png" target="_blank" rel="noopener"><img src="../../assets/works/tour/route-connections.png" width="1220" height="790" loading="lazy" alt="连接监控展示两条应用记录使用不同出口的示例，点击查看原图"></a>
+          <ol>
+            <li>先在连接监控里找到目标域名和发起请求的应用，记下命中的规则、出口和连接时间。</li>
+            <li>选好新节点后，重新打开目标页面或应用。对比新建连接使用的出口，旧的长连接可能仍在使用原来的节点。</li>
+            <li>如果没有新记录，确认没有重要传输正在进行，再断开对应的旧连接。新请求仍走原线路时，检查该应用有没有单独的分流规则。</li>
+          </ol>
+        </section>
+        <section id="dns">
+          <h2>节点能选，网页却打不开</h2>
+          <p>节点名称和目标网站名称是两次不同的解析。先看报错发生在连接节点之前，还是进入隧道之后。</p>
+          <ol>
+            <li><strong>多条节点都报域名解析失败。</strong>先检查当前 Wi-Fi 或移动数据能否正常使用。Android 可在设置中检查「用手机网络解析节点域名」以及是否存在手动 DNS 覆写。</li>
+            <li><strong>只有某个应用无法连接。</strong>查看该应用自己的代理设置和分流规则，再用连接监控核对实际命中的出口。</li>
+            <li><strong>使用隐私 DNS 后出现异常。</strong>检查所选加密解析服务是否可达。该选项作用于客户端接管的 DNS 请求，部分应用会使用自己的解析方式。</li>
+          </ol>
+          <p>需要反馈问题时，记录平台、版本、接管模式和错误发生的步骤。Windows 可以导出脱敏诊断文本。发送前仍请检查内容，删除订阅地址、账户、密钥等私人信息。</p>
+        </section>
+        <section id="faq">
+          <h2>常见问题</h2>
+          <details><summary>软件会附送可用的订阅吗？</summary><p>不会。Lunelle Route 用来管理和使用你已有的配置。没有自己的订阅或 YAML 时，可以浏览界面，但无法凭空创建可用的节点。</p></details>
+          <details><summary>手机装不上 APK 怎么办？</summary><p>先检查 Android 系统版本和处理器架构，再核对下载是否完整。拿不准架构时试通用版。若系统提示签名冲突，请先确认原应用的安装来源，避免丢失已有配置。</p></details>
+          <details><summary>为什么测速快，实际下载却慢？</summary><p>延迟测试主要反映建立连接的等待时间。下载速度还受线路带宽、网络拥塞和目标服务器影响。请比较完整测速和实际下载表现。</p></details>
+          <details><summary>切换节点后旧连接还在原线路上？</summary><p>已有的长连接可能继续沿用原路径。可以<a href="#connections">对照新旧连接的记录</a>，判断是哪条规则决定了出口。</p></details>
+          <details><summary>电脑休眠后连接异常怎么办？</summary><p>等网络恢复后重新连接。若系统代理和虚拟网卡同时有其他程序在管理，先确认正在使用的接管方式，避免多个程序反复改写同一项设置。</p></details>
+        </section>
+        <div class="related">
+          <a class="jump" href="../index.html">回到 Lunelle Route 介绍页</a>
+          <a class="jump" href="../index.html#download">选择安装包</a>
+        </div>
+      </article>
+    </div>
+  </main>
+  <footer>
+    <div class="wrap foot">
+      <span>© 2026 Niefei Works</span>
+      <a href="#home">返回顶部</a>
+    </div>
+  </footer>
+</body>
+</html>
