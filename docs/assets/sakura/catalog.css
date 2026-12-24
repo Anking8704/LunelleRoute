@@ -1,0 +1,43 @@
+.software.sakura {
+  color:#40233c;
+  background:linear-gradient(120deg,#fff2f5 5%,#fce2ea 75%,#f0dfef);
+  container-type:inline-size;
+}
+.sakura .landscape {
+  inset:50% 3% auto auto;
+  width:45%;
+  height:94%;
+  object-fit:contain;
+  object-position:center;
+  translate:0 -50%;
+  filter:drop-shadow(0 10px 10px #8729591f);
+}
+.sakura .app-icon {
+  transform:scale(1.22);
+  transform-origin:center;
+}
+.sakura:after {background:linear-gradient(90deg,#fff1f6 2%,transparent 56%)}
+.software.sakura p {color:#65405c;max-width:min(52%,17em)}
+.sakura .card-action {color:#93265b}
+.sakura .card-action:hover,.sakura .card-action:focus-visible {color:#fff;background:#a42456}
+[data-theme=dark] .software.sakura {background:linear-gradient(115deg,#321d33,#48263d 65%,#382845);color:#fff6fa}
+[data-theme=dark] .sakura:after {background:none}
+[data-theme=dark] .software.sakura p {color:#f0d9e5}
+@media (min-width:701px) {
+  .shelf:has(.lumi:not([hidden])):has(.route:not([hidden])) .sakura {grid-column:1 / -1}
+}
+@container (min-width:550px) {
+  .sakura .landscape {width:42%;right:8%;object-position:center}
+  .software.sakura p {max-width:min(50%,23em)}
+}
+@container (max-width:404px) {
+  .sakura .landscape {inset:12px 10px auto auto;width:min(35%,122px);height:auto;translate:none}
+  .software.sakura h3 {margin-top:24px}
+  .software.sakura p {max-width:18em}
+}
+@container (max-width:291px) {
+  .sakura .landscape {width:31%}
+}
+@media (prefers-reduced-motion:reduce) {
+  .software.sakura:hover .landscape {transform:none}
+}

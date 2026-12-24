@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Niefei Works · 个人软件发布站</title>
-  <meta name="description" content="浏览和下载我开发的软件，包括 LumiCode 编程工作台和 Lunelle Route 网络代理客户端。">
+  <meta name="description" content="下载 Sakura Pinyin 中文拼音输入法、LumiCode 编程工作台和 Lunelle Route 网络代理客户端。">
   <meta name="theme-color" content="#ffffff">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
   <meta property="og:title" content="Niefei Works · 个人软件发布站">
-  <meta property="og:description" content="浏览和下载我开发的软件，包括 LumiCode 编程工作台和 Lunelle Route 网络代理客户端。">
+  <meta property="og:description" content="下载 Sakura Pinyin 中文拼音输入法、LumiCode 编程工作台和 Lunelle Route 网络代理客户端。">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://niefei.work/">
   <meta property="og:image" content="https://niefei.work/assets/works/flight.webp">
@@ -17,6 +17,7 @@
   <link rel="canonical" href="https://niefei.work/">
   <link rel="icon" href="assets/works/plane.svg">
   <link rel="stylesheet" href="assets/works/site.css">
+  <link rel="stylesheet" href="assets/sakura/catalog.css">
   <script src="assets/works/site.js"></script>
 </head>
 <body id="home">
@@ -61,6 +62,20 @@
       </div>
       <p class="sr-only" role="status" id="result"></p>
       <div class="shelf">
+        <article class="software sakura" data-os="windows android">
+          <img class="landscape" src="assets/sakura/windows-orb.png" alt="" width="488" height="488">
+          <img class="app-icon" src="assets/sakura/sakura.png" alt="" width="58" height="58">
+          <h3><a href="sakura-pinyin/index.html">Sakura Pinyin</a></h3>
+          <p>拼音写中文，轻按切换英文。写完一句再按回车，译成英语或日语。</p>
+          <div class="card-links">
+            <a href="sakura-pinyin/index.html#features" aria-label="Sakura Pinyin 功能介绍">功能介绍</a>
+            <a href="sakura-pinyin/index.html#guide" aria-label="Sakura Pinyin 使用指南">使用指南</a>
+          </div>
+          <div class="platforms">
+            <span><svg class="ico i-windows" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M1.5 4 10.1 2.8v8.4H1.5zm10.2-1.4L22.5 1v10.2H11.7zm-10.2 10h8.6v8.6L1.5 20zm10.2 0h10.8V23l-10.8-1.6z"/></svg> Windows</span><span><svg class="ico i-android" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" fill="currentColor" fill-rule="evenodd" d="M2 18a10 10 0 0 1 20 0H2Zm4-4.1a1 1 0 1 0 2 0 1 1 0 1 0-2 0Zm10 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0Z"/><path d="m5.3 5.4 2.6 4.2m10.8-4.2-2.6 4.2" stroke-width="1.5"/></svg> Android</span>
+          </div>
+          <a class="card-action" aria-label="前往 Sakura Pinyin 下载" href="sakura-pinyin/index.html#download"><svg class="ico i-download" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></a>
+        </article>
         <article class="software lumi" data-os="windows">
           <img class="landscape" src="assets/works/frostveil-day.jpg" alt="" width="1344" height="756">
           <img class="app-icon" src="assets/works/lumicode.png" alt="" width="58" height="58">
@@ -94,6 +109,12 @@
     <section id="updates" class="updates wrap" aria-labelledby="log-title">
       <h2 id="log-title">更新日志</h2>
       <ul>
+        <li><a href="sakura-pinyin/index.html#download">
+          <time datetime="2026-12-24">2026.12.24</time>
+          <strong><img src="assets/sakura/sakura.png" width="27" height="27" loading="lazy" alt="">Sakura Pinyin <small>v0.10.0</small></strong>
+          <span>新增中译日和英文直输，安卓系统键盘现已开放下载。</span>
+          <svg class="ico i-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+        </a></li>
         <li><a href="lumicode/index.html#features">
           <time datetime="2026-12-18">2026.12.18</time>
           <strong><img src="assets/works/lumicode.png" width="27" height="27" loading="lazy" alt="">LumiCode <small>v0.1.17</small></strong>
