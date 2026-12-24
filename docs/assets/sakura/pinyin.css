@@ -21,12 +21,17 @@
 .brand {display:flex;gap:.19em;align-items:center;font-size:clamp(39px,4.36vw,63px)}
 .brand img {height:auto;width:1.32em;margin-left:-.12em}
 .brand h1 {font-weight:755;font-size:inherit;line-height:1.1;letter-spacing:-.045em}
-.lead {font-size:clamp(17px,1.4vw,21px);line-height:1.75;margin:22px 0 17px;text-wrap:pretty}
-.version,.compat,#modeHint,#exampleInput {font-size:14px;color:var(--muted)}
-.version {display:flex;align-items:baseline;gap:5px 12px;flex-wrap:wrap;font-weight:630;color:var(--petal)}
-.version span {font-weight:475;color:var(--muted)}
-#download {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:512px;margin:24px 0 8px}
-#download .package {justify-content:flex-start;text-align:left;padding:14px clamp(16px,1.4vw,22px);font-size:16px;gap:12px;line-height:1.4}
+.lead {font-size:clamp(17px,1.4vw,21px);line-height:1.75;margin:16px 0 11px;text-wrap:pretty}
+.compat,#modeHint,#exampleInput {font-size:14px;color:var(--muted)}
+#download {display:block;max-width:510px;margin:8px 0 0;scroll-margin-top:92px}
+.edition,.downloads a {scroll-margin-top:152px}
+.edition + .edition {margin-top:10px}
+.edition-heading {display:flex;align-items:center;gap:12px;flex-wrap:wrap;row-gap:0;margin-bottom:4px}
+.edition-heading h2 {margin:0;font-size:17px;font-weight:680;line-height:1.5;letter-spacing:normal}
+.edition-heading p {font-size:14px;font-weight:465;line-height:1.55;color:var(--muted)}
+.edition-heading .qr {margin-left:auto;font-size:14px}
+.downloads {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#download .package {justify-content:flex-start;text-align:left;padding:12px clamp(16px,1.4vw,22px);font-size:16px;gap:12px;line-height:1.4}
 #download .package small {display:block;font-weight:480;font-size:13px;margin-top:4px;font-variant-numeric:tabular-nums}
 #download .package > svg:first-child {width:25px;height:25px}
 .package .i-download {margin-left:auto;width:19px;height:19px}
@@ -34,7 +39,10 @@
 #download .primary:hover {background:#9b1e51}
 #download .secondary {background:var(--page);box-shadow:inset 0 0 0 1px #72315938}
 #download .secondary:hover {box-shadow:inset 0 0 0 1px #80215477,var(--lift)}
-#download :target {outline:3px solid var(--petal);outline-offset:3px}
+#download a:target {outline:3px solid var(--petal);outline-offset:3px}
+.edition:target h2 {color:var(--petal)}
+.quicklinks a {font-size:14px}
+.edition-heading .qr[open] summary {text-decoration:underline;text-underline-offset:4px}
 .quicklinks,.quicklinks a,.qr summary,.how,.closing-links {display:flex;align-items:center;gap:7px}
 .quicklinks {column-gap:clamp(16px,2vw,30px);flex-wrap:wrap;margin:6px 0 3px;font-size:14px}
 .quicklinks a,.qr summary,.how,.digest button {min-height:44px;width:fit-content;font-weight:570;color:var(--accent)}
@@ -44,8 +52,8 @@ summary {list-style:none}
 summary::-webkit-details-marker {display:none}
 .qr {position:relative}
 .qr summary {touch-action:manipulation}
-.qr div {z-index:4;position:absolute;top:100%;left:0;text-align:center;background:var(--page);border:1px solid var(--line);box-shadow:0 14px 40px -10px #25192f30;border-radius:16px;padding:17px;width:236px}
-.qr img {margin:0 auto 8px}
+.qr div {z-index:4;position:absolute;top:100%;right:0;text-align:center;background:var(--page);border:1px solid var(--line);box-shadow:0 14px 40px -10px #25192f30;border-radius:16px;padding:17px;width:min(244px,86vw)}
+.qr img {display:block;margin:0 auto 8px;max-width:100%;height:auto}
 .qr p {line-height:1.65;color:var(--muted);text-wrap:pretty}
 .demo {text-align:center}
 .flower {
@@ -132,12 +140,12 @@ summary::-webkit-details-marker {display:none}
 @media (max-width:890px) {
   .stage {grid-template-columns:1.3fr 1fr;gap:3%}
   .brand {font-size:4.45vw}
-  #download {gap:9px}
+  .downloads {gap:9px}
   #download .package {font-size:14px;gap:8px;padding:13px 6px}
   #download .package > svg:first-child {width:19px;height:19px}
   .lead {font-size:16px}
   .sample {min-height:112px}
-  .compat,.version {font-size:13px}
+  .compat,.edition-heading p {font-size:13px}
 }
 @media (max-width:760px) {
   .spring {padding:12px 0 38px}
@@ -146,8 +154,8 @@ summary::-webkit-details-marker {display:none}
   .install {padding:14px 0 0}
   .brand {font-size:clamp(31px,8.15vw,48px)}
   .lead {font-size:17px;margin:16px 0}
-  .version {font-size:14px}
-  #download {margin-top:19px;max-width:none}
+  .quicklinks {margin-top:8px}
+  #download {margin-top:9px;max-width:none}
   #download .package {gap:9px;justify-content:center;padding:14px 6px;font-size:15px}
   .flower {width:min(78%,300px)}
   .sample {min-height:83px}
@@ -168,19 +176,33 @@ summary::-webkit-details-marker {display:none}
 }
 @media (max-width:440px) {
   .lead {font-size:16px}
-  .compat,.version,#download .package small {font-size:13px}
+  .compat,#download .package small,.edition-heading .qr {font-size:13px}
+  .edition-heading {gap:0 8px}
+  .edition-heading h2 {font-size:16px}
+  .edition-heading .qr summary {gap:5px}
+  .qr-phone,.get {display:none}
+  .compat {line-height:1.65;text-wrap:pretty}
+  .lead {margin-bottom:8px}
+  .edition + .edition {margin-top:8px}
   #download .package {font-size:14px;gap:7px}
   .quicklinks {column-gap:18px}
   .stage {gap:22px}
 }
 @media (max-width:370px) {
-  #download {grid-template-columns:1fr}
-  #download .package {justify-content:flex-start;padding:10px 16px;gap:12px}
-  #download .package > svg:first-child,.package .i-download {display:block;width:21px;height:21px}
+  .downloads {gap:8px}
+  #download .package {padding:10px 3px;gap:5px}
+  #download .package > svg:first-child {width:17px;height:17px}
+  .edition-heading {gap:0 6px}
+  .edition-heading .qr summary {min-width:45px}
+  .edition-heading p {letter-spacing:-.01em}
+  .compat {text-wrap:balance}
   .quicklinks {column-gap:14px;font-size:13px}
   .brand {font-size:8.65vw}
-  .lead .wide {display:none}
   .flower {width:min(87%,270px)}
+}
+@media (max-width:335px) {
+  .edition-heading p {order:3;flex-basis:100%;margin:-3px 0 5px}
+  #download .package > svg:first-child {display:none}
 }
 @media (prefers-reduced-motion:reduce) {
   .flower {animation:none}

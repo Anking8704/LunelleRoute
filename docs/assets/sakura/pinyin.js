@@ -73,22 +73,28 @@
   const checks = one("#checks");
   const sync = () => {
     if (location.hash === "#checks") checks.open = true;
-    if (location.hash === "#android") {
-      one("#android").focus({preventScroll:true});
+    if (location.hash === "#editions") one("#editions").open = true;
+    if (["#android","#android-standard","#windows","#windows-standard"].includes(location.hash)) {
+      one(location.hash).focus({preventScroll:true});
     }
   };
   sync();
   window.addEventListener("hashchange",sync);
   one('[href="#checks"]').addEventListener("click", () => checks.open = true);
+  one('[href="#editions"]').addEventListener("click", () => one("#editions").open = true);
   const state = one("#copyState");
   for (const btn of document.querySelectorAll("[data-hash]")) {
     btn.hidden = false;
     btn.addEventListener("click",async () => {
       const node = document.getElementById(btn.dataset.hash);
-      const platform = btn.dataset.hash.split("-")[1] === "windows" ? "Windows" : "Android";
+      const platform = (btn.dataset.hash.split("-")[1] === "windows" ? "Windows" : "Android") +
+        (btn.dataset.hash.endsWith("-standard") ? " 标准版" : " 离线完整版");
       try {
         await navigator.clipboard.writeText(node.textContent.trim());
         state.textContent = platform + " 校验值已复制";
+        btn.textContent = "已复制";
+        clearTimeout(btn.resetCopy);
+        btn.resetCopy = setTimeout(() => {btn.textContent = "复制校验值";}, 2100);
       } catch {
         const sel = getSelection();
         if (sel) {sel.removeAllRanges(); sel.selectAllChildren(node);}
@@ -96,11 +102,20 @@
       }
     });
   }
-  const qr = one(".qr");
-  qr.addEventListener("keydown",e => {
-    if (e.key === "Escape") {qr.open = false; qr.querySelector("summary").focus();}
+  const codes = [...document.querySelectorAll(".qr")];
+  for (const qr of codes) {
+    qr.addEventListener("toggle", () => {
+      if (qr.open) for (const other of codes) if (other !== qr) other.open = false;
+    });
+  }
+  document.addEventListener("keydown",e => {
+    const opened = codes.find(qr => qr.open);
+    if (e.key === "Escape" && opened) {
+      opened.open = false;
+      opened.querySelector("summary").focus();
+    }
   });
   document.addEventListener("click",e => {
-    if (!qr.contains(e.target)) qr.open = false;
+    for (const qr of codes) if (!qr.contains(e.target)) qr.open = false;
   });
 })();
