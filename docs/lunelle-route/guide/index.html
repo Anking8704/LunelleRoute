@@ -47,7 +47,7 @@
     </div>
     <div class="doc-head">
       <h1>Lunelle Route 使用指南</h1>
-      <p>适用于 Windows v1.3.8 与 Android v1.3.5。先准备好你有权使用的订阅或本地配置。客户端本身不提供节点或网络订阅。</p>
+      <p>适用于 Windows v1.3.9 与 Android v1.3.6。先准备好你有权使用的订阅或本地配置。客户端本身不提供节点或网络订阅。</p>
     </div>
     <div class="doc">
       <aside class="doc-nav" aria-label="本页目录" id="contents">
@@ -115,7 +115,7 @@
           <a class="screen" href="../../assets/works/tour/route-nodes.png" target="_blank" rel="noopener"><img src="../../assets/works/tour/route-nodes.png" width="1220" height="790" loading="lazy" alt="节点与策略组页面中两个组分别选中线路 C 和线路 A，点击查看原图"></a>
           <h3 id="chain">中转和落地有什么区别</h3>
           <p>链式连接中，中转负责第一段连接，落地决定最终出口。只有需要特定出口时才有必要增加这一段。两段都可能影响耗时和稳定性，判断时要比较完整链路的实际表现。</p>
-          <p>如果已经有固定出口，把它单独添加到落地库，再在链式代理中选择中转和落地。订阅更新后，可以继续使用单独保存的出口。需要固定出口的任务可以开启「防串 IP 严格模式」。这样一旦落地不可用，对应连接就会中断，排查时请同时检查两段线路。</p>
+          <p>如果已经有固定住宅出口，既可以把它单独添加到落地库（支持粘贴或导入 Clash YAML，以及从已保存配置一键提取），也可以直接跨配置选用其他已保存配置中的节点作为链式落地，无需来回切换订阅。订阅更新后，仍会按稳定标识继续绑定你的固定出口。需要防串 IP 的任务可以开启「防串 IP 严格模式」：一旦落地不可用，对应连接就会中断，排查时请同时检查两段线路。</p>
         </section>
         <section id="tests">
           <h2>用测试结果判断慢在哪一段</h2>
