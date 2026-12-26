@@ -65,7 +65,7 @@
     </div>
     <div class="doc-head">
       <h1>LumiCode 使用指南</h1>
-      <p>适用于 LumiCode v0.2.1 的 Windows 电脑端和 Android 手机端。先在电脑上连接模型，再用手机扫码，接着处理同一个项目。</p>
+      <p>适用于 LumiCode v0.2.2 的 Windows 电脑端和 Android 手机端。先在电脑上连接模型，再用手机扫码，接着处理同一个项目；从 v0.2.2 起两端均支持应用内安全自动更新。</p>
     </div>
     <div class="doc">
       <div class="mobile-contents" hidden>
@@ -95,13 +95,13 @@
           <h2>安装前先认准文件</h2>
           <p>先从<a href="../index.html#download">下载区</a>安装 Windows 电脑端。只在电脑上使用时，无需安装手机端。</p>
           <dl class="device-list">
-            <div><dt>Windows x64</dt><dd><code>LumiCode-0.2.1-x64.exe</code>（232.0 MiB）<br>独立安装版，无需预装 T3 Code。</dd></div>
-            <div><dt>Android 7.0+</dt><dd><code>LumiCode-Mobile-0.2.1-arm64.apk</code>（100.4 MiB）<br>适用于 arm64-v8a 手机，使用 LumiCode 独立签名。安装后<a href="#mobile">扫码连接电脑</a>。</dd></div>
+            <div><dt>Windows x64</dt><dd><code>LumiCode-0.2.2-x64.exe</code>（232.1 MiB）<br>独立安装版，无需预装 T3 Code，后续版本支持在应用内自动校验更新。</dd></div>
+            <div><dt>Android 7.0+</dt><dd><code>LumiCode-Mobile-0.2.2-arm64.apk</code>（100.4 MiB）<br>适用于 arm64-v8a 手机，使用 LumiCode 独立签名，支持应用内校验覆盖升级；安装后<a href="#mobile">扫码连接电脑</a>。</dd></div>
           </dl>
           <p>首选 GitHub 直连。如果速度慢，点「国内备用下载」。备用线路由第三方 hk.gh-proxy.org 转发，网页会显示进度，文件大小和 SHA-256 都匹配后，点「保存安装包」。下载时请保留这个标签页。</p>
           <h3>如何手动核对文件</h3>
           <p>Windows 安装包未做代码签名。在文件所在的文件夹打开 PowerShell，执行下面的命令。核对 APK 时，换成上表中的手机端文件名。展开<a href="../index.html#download">下载区</a>对应平台的「安装与 SHA-256 校验」，逐位比对结果。不一致时请勿安装。</p>
-          <div class="sample"><p>Get-FileHash -Algorithm SHA256 -LiteralPath .\LumiCode-0.2.1-x64.exe</p><button type="button" hidden>复制命令</button><span role="status" class="copy-result"></span></div>
+          <div class="sample"><p>Get-FileHash -Algorithm SHA256 -LiteralPath .\LumiCode-0.2.2-x64.exe</p><button type="button" hidden>复制命令</button><span role="status" class="copy-result"></span></div>
         </section>
         <section id="setup">
           <h2>跟着向导选语言、模型和子代理</h2>
@@ -126,8 +126,8 @@
           <h2>连接 Android 手机端</h2>
           <p>让手机和电脑连到同一个受信任的局域网，手机使用 Wi-Fi。配对无需注册云账号，连接期间请保持电脑和 LumiCode 运行。</p>
           <ol>
-            <li><strong>在电脑上开启局域网访问。</strong>安装或更新至 LumiCode v0.2.1，打开「设置 → 共享与访问 → 连接手机」。开启局域网访问，按提示确认后端重启。若 Windows 防火墙弹出提示，仅允许 LumiCode 通过受信任的专用网络。重启后，留在「连接手机」页查看配对二维码。</li>
-            <li><strong>用手机扫码配对。</strong>在手机上安装 <a href="../index.html#android">LumiCode-Mobile-0.2.1-arm64.apk</a>。首次打开会直接进入「连接电脑」，点「扫码配对」，扫描电脑上显示的二维码。</li>
+            <li><strong>在电脑上开启局域网访问。</strong>安装或更新至 LumiCode v0.2.2，打开「设置 → 共享与访问 → 连接手机」。开启局域网访问，按提示确认后端重启。若 Windows 防火墙弹出提示，仅允许 LumiCode 通过受信任的专用网络。重启后，留在「连接手机」页查看配对二维码。</li>
+            <li><strong>用手机扫码配对。</strong>在手机上安装 <a href="../index.html#android">LumiCode-Mobile-0.2.2-arm64.apk</a>。首次打开会直接进入「连接电脑」，点「扫码配对」，扫描电脑上显示的二维码。</li>
             <li><strong>回到同一条会话。</strong>在手机上打开电脑里的项目，选中会话，查看子代理进度、继续发消息或查看代码差异（Diff）。收到权限请求时，先核对操作内容再决定是否批准。</li>
           </ol>
           <h3>不方便扫码时</h3>
