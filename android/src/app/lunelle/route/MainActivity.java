@@ -58,6 +58,53 @@ public final class MainActivity extends Activity {
   private boolean justEdited = false, loadingApps = false;
   private Runnable pendingAppFilter;
 
+  // The UI retains names and protocol hints only. Credentials are resolved afresh by the service.
+  private List<ProfileConfig.ProfileExit> exitCatalog = Collections.emptyList();
+  private long catalogRevision = -1, loadingRevision = -1;
+  private Runnable afterCatalog;
+
+  private boolean catalogReady(Runnable pending) {
+    long rev = store.prefs.getLong("profileRevision", 0);
+    if (catalogRevision == rev) return true;
+    if (pending != null) afterCatalog = pending;
+    if (loadingRevision != rev) {
+      loadingRevision = rev;
+      io.execute(() -> {
+        List<ProfileConfig.ProfileExit> rows = store.catalog();
+        runOnUiThread(() -> {
+          if (isDestroyed() || loadingRevision != rev) return;
+          loadingRevision = -1;
+          if (rev != store.prefs.getLong("profileRevision", 0)) { catalogReady(null); return; }
+          exitCatalog = rows;
+          catalogRevision = rev;
+          if (tab == 0 || tab == 1) render();
+          Runnable next = afterCatalog;
+          afterCatalog = null;
+          if (next != null) next.run();
+        });
+      });
+    }
+    return false;
+  }
+
+  private List<ProfileConfig.ProfileExit> otherExits(String activeId) {
+    List<ProfileConfig.ProfileExit> result = new ArrayList<>();
+    for (ProfileConfig.ProfileExit e : exitCatalog) if (!activeId.equals(e.profileId)) result.add(e);
+    return result;
+  }
+
+  private String residentialSummary(String activeId) {
+    int count = 0;
+    for (ProfileConfig.ProfileExit e : exitCatalog) if (e.residential && !e.profileId.equals(activeId)) count++;
+    return "独立库 " + store.residentialNodes().size() + " 个 · 其他配置 " + count + " 个住宅落地";
+  }
+
+  private boolean missingExit(ProfileConfig.ChainConfig chain) {
+    if (!chain.external()) return chain.exit.startsWith(ProfileConfig.MISSING_RESIDENTIAL);
+    return catalogRevision == store.prefs.getLong("profileRevision", 0) &&
+        exitCatalog.stream().noneMatch(e -> e.matches(chain.exitProfileId, chain.exitProxyName));
+  }
+
   private final Runnable poll =
       new Runnable() {
         public void run() {
@@ -352,6 +399,7 @@ public final class MainActivity extends Activity {
 
   void render() {
     if (isDestroyed() || store == null) return;
+    if (tab == 0 || tab == 1) catalogReady(null);
     stopPulse();
     if (pendingAppFilter != null) {
       handler.removeCallbacks(pendingAppFilter);
@@ -915,17 +963,20 @@ public final class MainActivity extends Activity {
 
     LinearLayout google = card();
     String target = store.prefs.getString("gemini." + store.current(), "");
+    String geminiSource = store.prefs.getString("geminiSource." + id, "");
+    if ("home".equals(geminiSource)) {
+      String saved = target;
+      target = store.residentialNodes().stream().filter(n -> n.id.equals(saved)).map(n -> n.name)
+          .findFirst().orElse("住宅节点已失效，请重选");
+    } else if (!geminiSource.isEmpty()) target += " · " + store.name(geminiSource);
     ProfileConfig.ChainConfig chain =
         id.isEmpty() ? ProfileConfig.ChainConfig.DEFAULT : store.chainConfig(id);
     List<ResidentialProxy.Node> resNodes = store.residentialNodes();
     String chainExitDisplay = "";
-    boolean chainExitMissing = chain.exit != null && chain.exit.startsWith(ProfileConfig.MISSING_RESIDENTIAL);
+    boolean chainExitMissing = missingExit(chain);
     if (!id.isEmpty() && !chain.exit.isEmpty() && !chainExitMissing) {
-      try {
-        chainExitDisplay = ProfileConfig.resolveExitDisplayName(store.raw(id), resNodes, chain.exit);
-      } catch (Exception ignored) {
-        chainExitDisplay = chain.exit;
-      }
+      chainExitDisplay = chain.external() ? chain.exitProxyName + " · " + store.name(chain.exitProfileId)
+          : store.resolveExitDisplayNameCached(id, resNodes, chain.exit);
     }
     String chainScopeLabel =
         "all".equals(chain.scope)
@@ -934,19 +985,17 @@ public final class MainActivity extends Activity {
     link(
         google,
         "ISP 静态住宅 IP",
-        resNodes.isEmpty()
-            ? "一键粘贴 ip:port:user:pass / socks5:// 导入家宽落地（独立保存）"
-            : "已保存 " + resNodes.size() + " 个独立住宅节点 · 更新订阅不丢失",
+        residentialSummary(id),
         this::showResidentialSheet);
     link(
         google,
         "链式代理",
-        chain.enabled && chainExitMissing
-            ? "严格住宅落地已删除 · 连接将阻断防串 IP（请重选）"
+        chainExitMissing
+            ? (chain.strictNoFallback && chain.enabled ? "落地已失效 · 严格模式已阻断连接，请重选" : "落地已失效 · 链式已关闭，请重选")
             : chain.enabled && !chain.entry.isEmpty() && !chainExitDisplay.isEmpty()
                 ? "已启用 · " + chain.entry + " → " + chainExitDisplay + "（" + chainScopeLabel
                     + (chain.strictNoFallback ? " · 防串IP" : "") + "）"
-                : "中转加速 + 纯净落地 · 低延迟零回环",
+                : "选择中转与落地，可直接使用其他配置中的节点",
         this::showChainSheet);
     link(
         google,
@@ -988,6 +1037,8 @@ public final class MainActivity extends Activity {
       go(1);
       return;
     }
+    if (!catalogReady(this::showChainSheet)) return;
+    final List<ProfileConfig.ProfileExit> shared = otherExits(id);
     final String rawYaml;
     final List<ResidentialProxy.Node> residentialNodes = store.residentialNodes();
     final List<String> entryCandidates = new ArrayList<>();
@@ -997,32 +1048,14 @@ public final class MainActivity extends Activity {
     final Map<String, String> resNameToId = new LinkedHashMap<>();
     try {
       rawYaml = store.raw(id);
-      Map<String, Object> parsed = ProfileConfig.profile(rawYaml);
-      resIdToName.putAll(ProfileConfig.residentialIdToName(rawYaml, residentialNodes));
+      ProfileConfig.ProfileInspection inspected = ProfileConfig.inspectProfile(rawYaml, residentialNodes);
+      resIdToName.putAll(inspected.resIdToName);
       for (Map.Entry<String, String> e : resIdToName.entrySet()) {
         residentialExitNames.add(e.getValue());
         resNameToId.put(e.getValue(), e.getKey());
       }
-      exitCandidates.addAll(ProfileConfig.chainExits(rawYaml, residentialNodes));
-      Set<String> seenEntries = new LinkedHashSet<>();
-      for (Object item : ProfileConfig.list(parsed.get("proxies"))) {
-        Map<String, Object> p = ProfileConfig.dict(item);
-        Object n = p.get("name");
-        Object t = p.get("type");
-        if (n instanceof String && !((String) n).isEmpty() && !((String) n).contains(",")
-            && !Arrays.asList("direct", "reject", "pass", "dns").contains(t)) {
-          seenEntries.add((String) n);
-        }
-      }
-      for (Object item : ProfileConfig.list(parsed.get("proxy-groups"))) {
-        Map<String, Object> g = ProfileConfig.dict(item);
-        Object n = g.get("name");
-        if (n instanceof String && !((String) n).isEmpty() && !((String) n).contains(",")
-            && !"GLOBAL".equals(n) && !Boolean.TRUE.equals(g.get("hidden"))) {
-          seenEntries.add((String) n);
-        }
-      }
-      entryCandidates.addAll(seenEntries);
+      exitCandidates.addAll(inspected.exitCandidates);
+      entryCandidates.addAll(inspected.entryCandidates);
     } catch (Exception e) {
       error(e);
       return;
@@ -1032,6 +1065,8 @@ public final class MainActivity extends Activity {
     final boolean[] enabled = {init.enabled};
     final String[] entry = {init.entry};
     final String[] exit = {init.exit};
+    final String[] sourceId = {init.exitProfileId};
+    if (!init.strictNoFallback && missingExit(init)) enabled[0] = false;
     final String[] scope = {init.scope};
     final boolean[] optMux = {init.optimizeMux};
     final boolean[] failover = {init.failover};
@@ -1209,13 +1244,15 @@ public final class MainActivity extends Activity {
 
     Runnable refreshSheet =
         () -> {
-          boolean missingExit = exit[0].startsWith(ProfileConfig.MISSING_RESIDENTIAL);
-          String resolvedExitLabel = missingExit ? "" : resIdToName.getOrDefault(exit[0], exit[0]);
+          boolean missingExit = sourceId[0].isEmpty() ? exit[0].startsWith(ProfileConfig.MISSING_RESIDENTIAL)
+              : shared.stream().noneMatch(e -> e.matches(sourceId[0], exit[0]));
+          String resolvedExitLabel = missingExit ? "" : sourceId[0].isEmpty()
+              ? resIdToName.getOrDefault(exit[0], exit[0]) : exit[0] + " · 来自配置 · " + store.name(sourceId[0]);
           entryVal.setText(entry[0].isEmpty() ? "点击选快节点（推荐香港/新加坡/日本）" : entry[0]);
           entryVal.setTextColor(entry[0].isEmpty() ? theme.inkMuted : theme.accentPrimary);
           exitVal.setText(
               missingExit
-                  ? "已删除的住宅节点（为防串 IP 已阻断，请重新选择）"
+                  ? "落地已失效，请重新选择"
                   : resolvedExitLabel.isEmpty() ? "点击选纯净落地（推荐家宽/美国/AI 节点）" : resolvedExitLabel);
           exitVal.setTextColor(
               missingExit ? theme.badInk : resolvedExitLabel.isEmpty() ? theme.inkMuted : theme.accentViolet);
@@ -1278,7 +1315,7 @@ public final class MainActivity extends Activity {
           List<String> rawFiltered = new ArrayList<>();
           String currentExitDisplay = resIdToName.getOrDefault(exit[0], exit[0]);
           for (String n : entryCandidates) {
-            if (n.equals(currentExitDisplay)) continue;
+            if (sourceId[0].isEmpty() && n.equals(currentExitDisplay)) continue;
             rawFiltered.add(n);
           }
           List<String> filtered = ChainAdvisor.sortForEntry(rawFiltered);
@@ -1303,6 +1340,29 @@ public final class MainActivity extends Activity {
               });
         });
 
+    Button autoEntry = button("自动选择中转", theme.buttonSoftBg, theme.accentPrimary, () -> {
+      Set<String> excluded = new HashSet<>(residentialExitNames);
+      if (sourceId[0].isEmpty()) excluded.add(resIdToName.getOrDefault(exit[0], exit[0]));
+      List<String> candidates = ChainAdvisor.automaticEntries(exitCandidates, excluded);
+      if (candidates.isEmpty()) {
+        hint("没有可用的中转候选，请手动选择策略组");
+        return;
+      }
+      BenchRoute bench = id.equals(RouteService.liveId) ? RouteService.bench : null;
+      String best = candidates.get(0);
+      int fastest = Integer.MAX_VALUE;
+      if (bench != null) for (String name : candidates) {
+        String measured = bench.batchResults.get(name);
+        if (measured == null || !measured.matches("[0-9]{1,6} ms")) continue;
+        int delay = Integer.parseInt(measured.split(" ")[0]);
+        if (delay > 0 && delay < fastest) { fastest = delay; best = name; }
+      }
+      entry[0] = best;
+      refreshSheet.run();
+      hint(fastest == Integer.MAX_VALUE ? "暂无测速记录，已按线路名称推荐中转" : "已按最近单跳延迟选择中转");
+    });
+    entryBox.addView(autoEntry);
+
     exitBox.setOnClickListener(
         v -> {
           List<PickItem> items = new ArrayList<>();
@@ -1311,40 +1371,38 @@ public final class MainActivity extends Activity {
             if (n.equals(entry[0])) continue;
             rawFiltered.add(n);
           }
-          List<String> filtered = ChainAdvisor.sortForExit(rawFiltered, residentialExitNames);
-          String currentExitDisplay = resIdToName.getOrDefault(exit[0], exit[0]);
+          List<String> filtered = new ArrayList<>(ChainAdvisor.sortForExit(rawFiltered, residentialExitNames));
+          int start = 0;
+          while (start < filtered.size() && residentialExitNames.contains(filtered.get(start))) start++;
+          final int sharedStart = start;
+          for (ProfileConfig.ProfileExit e : shared) filtered.add(start++, e.name);
+          String currentExitDisplay = sourceId[0].isEmpty() ? resIdToName.getOrDefault(exit[0], exit[0]) : exit[0];
           int sel = -1;
           for (int i = 0; i < filtered.size(); i++) {
             String n = filtered.get(i);
-            if (n.equals(currentExitDisplay)) sel = i;
-            boolean isRes = residentialExitNames.contains(n);
+            ProfileConfig.ProfileExit src = i >= sharedStart && i < start ? shared.get(i - sharedStart) : null;
+            if (n.equals(currentExitDisplay) && sourceId[0].equals(src == null ? "" : src.profileId)) sel = i;
+            boolean isRes = src == null ? residentialExitNames.contains(n) : src.residential;
             boolean rec = isRes || ChainAdvisor.ROLE_EXIT.equals(ChainAdvisor.recommendRole(n));
-            items.add(
-                new PickItem(
-                    n,
-                    n,
-                    isRes ? "独立 ISP 静态住宅落地（更新订阅不丢失）" : (rec ? "纯净/AI 落地候选" : ""),
-                    isRes ? "ISP 住宅" : (rec ? "推荐落地" : ""),
-                    isRes ? Tone.BLUE : Tone.VIOLET,
-                    i,
-                    rec));
+            String detail = src != null ? "来自配置 · " + src.profileName + " · " + src.type.toUpperCase(Locale.ROOT)
+                : isRes ? "独立 ISP 住宅库" : ChainAdvisor.isInformation(n) ? "订阅信息" : "当前订阅";
+            items.add(new PickItem(n, n, detail, isRes ? "ISP 住宅" : rec ? "推荐落地" : "",
+                isRes ? Tone.BLUE : Tone.VIOLET, i, rec));
           }
           pickRich(
               "选择第 2 站 · 纯净落地",
-              "独立 ISP 住宅 IP 已自动置顶，其次为美国/家宽/原生解锁节点",
-              items,
-              sel,
-              false,
-              null,
-              idx -> {
+              "独立住宅库和其他配置的落地已置顶。可按节点或配置名搜索。",
+              items, sel, false, null, idx -> {
                 String pickedName = filtered.get(idx);
-                // Persist stable residential node ID so subscription updates with same name never hijack exit.
-                exit[0] = resNameToId.getOrDefault(pickedName, pickedName);
-                if (residentialExitNames.contains(pickedName) && !strictNoFallback[0]) {
+                int pos = idx - sharedStart;
+                ProfileConfig.ProfileExit src = pos >= 0 && pos < shared.size() ? shared.get(pos) : null;
+                sourceId[0] = src == null ? "" : src.profileId;
+                exit[0] = src == null ? resNameToId.getOrDefault(pickedName, pickedName) : src.name;
+                if ((src == null ? residentialExitNames.contains(pickedName) : src.residential) && !strictNoFallback[0]) {
                   strictNoFallback[0] = true;
                   strictSw.setChecked(true);
                   syncFailoverUi.run();
-                  Toast.makeText(this, "已选用 ISP 住宅落地，自动开启防串 IP 严格模式", Toast.LENGTH_SHORT).show();
+                  hint("已选用住宅落地，自动开启防串 IP 严格模式");
                 }
                 refreshSheet.run();
               });
@@ -1386,7 +1444,8 @@ public final class MainActivity extends Activity {
               ProfileConfig.ChainConfig next =
                   new ProfileConfig.ChainConfig(
                       enabled[0], entry[0], exit[0], scope[0], optMux[0], failover[0],
-                      presetCsv, customDom, strictNoFallback[0]);
+                      presetCsv, customDom, strictNoFallback[0])
+                      .withProfileExit(sourceId[0], sourceId[0].isEmpty() ? "" : exit[0]);
               try {
                 if (next.enabled) {
                   ProfileConfig.renderProfile(
@@ -1395,7 +1454,7 @@ public final class MainActivity extends Activity {
                       store.customDns(),
                       store.dns(),
                       store.policies(id),
-                      store.prefs.getString("gemini." + id, ""),
+                      store.geminiTarget(id, rawYaml, residentialNodes),
                       Collections.emptySet(),
                       "rule",
                       false,
@@ -1404,7 +1463,7 @@ public final class MainActivity extends Activity {
                       (DohBootstrap.Endpoint) null,
                       "",
                       store.blockQuic(),
-                      next,
+                      store.resolveChain(id, next, true),
                       "",
                       store.tcpConcurrent(),
                       store.unifiedDelay(),
@@ -1427,7 +1486,35 @@ public final class MainActivity extends Activity {
     styleAuroraSheetWindow(dlg, 0.84f);
   }
 
+  private void importResidentialYaml(String profileId, Uri uri) {
+    io.execute(() -> {
+      String result;
+      try {
+        String raw;
+        if (uri != null) {
+          try (InputStream in = getContentResolver().openInputStream(uri)) { raw = Store.read(in); }
+        } else raw = store.raw(profileId);
+        ResidentialProxy.BatchResult batch = ResidentialProxy.extractResidentialFromYaml(raw, null);
+        List<ResidentialProxy.Node> added = store.addResidentialNodes(batch.nodes);
+        if (batch.nodes.isEmpty()) result = batch.errors.get(0);
+        else if (added.isEmpty()) result = store.residentialNodes().size() == 64 ? "住宅库已满，最多保存 64 个节点" : "这些节点已在独立住宅库中";
+        else result = "已导入 " + added.size() + " 个住宅节点" +
+            (batch.nodes.size() == added.size() && batch.errors.isEmpty() ? "" : "，已跳过重复、无效或超额节点");
+      } catch (IOException | RuntimeException failure) {
+        result = "无法读取住宅 YAML，请检查文件或来源配置";
+      }
+      String message = result;
+      runOnUiThread(() -> {
+        if (isDestroyed()) return;
+        if (RouteService.active) justEdited = true;
+        render();
+        hint(message);
+      });
+    });
+  }
+
   void showResidentialSheet() {
+    if (!catalogReady(this::showResidentialSheet)) return;
     LinearLayout sheet = col();
     pad(sheet, 18, 12);
 
@@ -1483,7 +1570,7 @@ public final class MainActivity extends Activity {
             gap(empty, 4);
             empty.addView(
                 text(
-                    "点击上方「批量粘贴导入」，支持卖家常见的 ip:port:user:pass、user:pass@ip:port、socks5://、http://、https://（可附 #备注）。",
+                    "从其他配置提取或导入本地 YAML。也可以粘贴 Clash 配置、代理地址或账号列表。",
                     12,
                     theme.inkMuted,
                     false));
@@ -1493,7 +1580,7 @@ public final class MainActivity extends Activity {
           for (int i = 0; i < nodes.size(); i++) {
             ResidentialProxy.Node n = nodes.get(i);
             String resolvedName = resolvedById.containsKey(n.id) ? resolvedById.get(n.id) : n.name;
-            boolean isExit = !activeId.isEmpty() && (n.id.equals(chain.exit) || resolvedName.equals(chain.exit));
+            boolean isExit = !chain.external() && !activeId.isEmpty() && (n.id.equals(chain.exit) || resolvedName.equals(chain.exit));
 
             LinearLayout card = col();
             card.setBackground(
@@ -1592,7 +1679,7 @@ public final class MainActivity extends Activity {
 
     Button importBtn =
         button(
-            "＋ 批量粘贴导入",
+            "批量粘贴",
             theme.accentPrimary,
             theme.dark ? 0xff09111f : WHITE,
             () -> showImportResidentialDialog(() -> {
@@ -1602,7 +1689,25 @@ public final class MainActivity extends Activity {
     importBtn.setTextSize(13);
     pad(importBtn, 12, 9);
     weight(actionsRow, importBtn);
+    actionsRow.addView(new View(this), dp(8), 1);
+    weight(actionsRow, button("从本地 YAML 导入", theme.buttonSoftBg, theme.accentPrimary, () -> {
+      dlg.dismiss();
+      startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+          .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 13);
+    }));
     sheet.addView(actionsRow);
+    Map<String, String> sources = new LinkedHashMap<>();
+    for (ProfileConfig.ProfileExit e : otherExits(store.current()))
+      if (e.extractable()) sources.put(e.profileId, e.profileName);
+    link(sheet, "从其他配置提取住宅 IP", sources.isEmpty() ? "暂无其他 SOCKS5 或 HTTP 配置"
+        : sources.size() + " 份可提取配置 · 跳过重复节点", () -> {
+      if (sources.isEmpty()) { hint("请先导入含住宅节点的配置"); return; }
+      List<String> ids = new ArrayList<>(sources.keySet());
+      dlg.dismiss();
+      if (ids.size() == 1) importResidentialYaml(ids.get(0), null);
+      else pick("选择来源配置", "提取其中的 SOCKS5 和 HTTP 住宅节点", ids, new ArrayList<>(sources.values()),
+          -1, index -> importResidentialYaml(ids.get(index), null));
+    });
     gap(sheet, 10);
     sheet.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
 
@@ -1667,8 +1772,9 @@ public final class MainActivity extends Activity {
     }
     syncChoices.run();
 
-    EditText pasteInput = input("每行一条，支持：\nip:port:user:pass#美国家宽\nsocks5://user:pass@ip:port#静态住宅\nhttp://user:pass@ip:port", "", true);
-    pasteInput.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(32768)});
+    EditText pasteInput = input("可粘贴含 proxies 列表的 Clash YAML，或每行一条代理\nip:port:user:pass#美国家宽\nsocks5://user:pass@ip:port#静态住宅\nhttp://user:pass@ip:port", "", true);
+    pasteInput.setSaveEnabled(false);
+    pasteInput.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
     box.addView(pasteInput);
 
     ScrollView scrollBox = new ScrollView(this);
@@ -1710,7 +1816,7 @@ public final class MainActivity extends Activity {
                       if (onImported != null) onImported.run();
                       Toast.makeText(
                               this,
-                              parsed.errors.isEmpty()
+                              added.isEmpty() ? "节点已存在或住宅库已满" : parsed.errors.isEmpty()
                                   ? "成功导入 " + added.size() + " 条住宅 IP"
                                   : "导入 " + added.size() + " 条（跳过 " + parsed.errors.size() + " 条无效行）",
                               Toast.LENGTH_SHORT)
@@ -2456,26 +2562,54 @@ public final class MainActivity extends Activity {
       go(1);
       return;
     }
+    if (!catalogReady(this::googleRoute)) return;
+    List<ProfileConfig.ProfileExit> shared = otherExits(id);
     io.execute(
         () -> {
           try {
-            List<String> choices = ProfileConfig.targets(ProfileConfig.profile(store.raw(id)));
+            String raw = store.raw(id);
+            List<String> choices = ProfileConfig.targets(ProfileConfig.profile(raw));
             choices.remove("REJECT");
             choices.remove("DIRECT");
             choices.add(0, "跟随订阅规则");
+            Map<String, String> homes = ProfileConfig.residentialIdToName(raw, store.residentialNodes());
+            List<String> labels = new ArrayList<>(choices);
+            int localEnd = choices.size();
+            for (Map.Entry<String, String> home : homes.entrySet()) {
+              choices.add(home.getKey());
+              labels.add(home.getValue() + " · 独立住宅库");
+            }
+            int sharedStart = choices.size();
+            for (ProfileConfig.ProfileExit exit : shared) {
+              choices.add(exit.name);
+              labels.add(exit.name + " · 来自配置 · " + exit.profileName);
+            }
             runOnUiThread(
                 () -> {
                   if (isDestroyed() || !id.equals(store.current())) return;
                   String pref = "gemini." + id, current = store.prefs.getString(pref, "");
+                  String source = store.prefs.getString("geminiSource." + id, "");
+                  int selected = current.isEmpty() ? 0 : choices.subList(0, localEnd).indexOf(current);
+                  if (!source.isEmpty()) {
+                    selected = -1;
+                    if ("home".equals(source)) {
+                      int home = choices.subList(localEnd, sharedStart).indexOf(current);
+                      if (home >= 0) selected = localEnd + home;
+                    }
+                    for (int j = 0; j < shared.size(); j++)
+                      if (shared.get(j).matches(source, current)) selected = sharedStart + j;
+                  }
                   pick(
                       "Gemini 分流",
                       "同时设置 Gemini 与 Google App 的出口，包括 Google App 的其他流量。选择出口将启用规则模式。",
                       choices,
-                      choices,
-                      current.isEmpty() ? 0 : choices.indexOf(current),
+                      labels,
+                      selected,
                       i -> {
                         SharedPreferences.Editor settings =
-                            store.prefs.edit().putString(pref, i == 0 ? "" : choices.get(i));
+                            store.prefs.edit().putString(pref, i == 0 ? "" : choices.get(i))
+                                .putString("geminiSource." + id, i < localEnd ? "" : i < sharedStart ? "home"
+                                    : shared.get(i - sharedStart).profileId);
                         if (i != 0) settings.putString("mode." + id, "rule");
                         settings.apply();
                         if (RouteService.active) {
@@ -2638,6 +2772,24 @@ public final class MainActivity extends Activity {
     sheet.addView(header);
     gap(sheet, 10);
 
+    Button chainShortcut = null;
+    if (enableNodeFilters || "全部策略组".equals(title)) {
+      String id = store.current();
+      ProfileConfig.ChainConfig cfg = store.chainConfig(id);
+      String state = missingExit(cfg) ? "落地已失效，请重选" : "配置链式代理";
+      if (!missingExit(cfg) && cfg.enabled) {
+        String label = cfg.exit;
+        if (!cfg.external()) for (ResidentialProxy.Node home : store.residentialNodes())
+          if (home.id.equals(cfg.exit)) label = home.name;
+        state = cfg.entry + " → " + label;
+      }
+      chainShortcut = button(residentialSummary(id) + "\n" + state, theme.buttonSoftBg, theme.accentPrimary, () -> {});
+      chainShortcut.setTextSize(13);
+      chainShortcut.setMaxLines(3);
+      chainShortcut.setEllipsize(TextUtils.TruncateAt.END);
+      sheet.addView(chainShortcut, new LinearLayout.LayoutParams(-1, -2));
+      gap(sheet, 8);
+    }
     EditText search = input("搜索节点或策略组", "", false);
     sheet.addView(search);
 
@@ -2780,7 +2932,8 @@ public final class MainActivity extends Activity {
             if (onlyWorking[0] && !item.working) continue;
             if (q.isEmpty()
                 || item.key.toLowerCase(Locale.ROOT).contains(q)
-                || item.title.toLowerCase(Locale.ROOT).contains(q)) {
+                || item.title.toLowerCase(Locale.ROOT).contains(q)
+                || item.subtitle.toLowerCase(Locale.ROOT).contains(q)) {
               visibleIndexes.add(i);
             }
           }
@@ -2792,6 +2945,7 @@ public final class MainActivity extends Activity {
                 });
           }
           if (enableNodeFilters) {
+            visibleIndexes.sort(Comparator.comparing(i -> ChainAdvisor.isInformation(allItems.get(i).title)));
             countView.setText(
                 "共 "
                     + visibleIndexes.size()
@@ -2836,6 +2990,7 @@ public final class MainActivity extends Activity {
         });
 
     AlertDialog dlg = createAuroraSheet(sheet, 0.78f);
+    if (chainShortcut != null) chainShortcut.setOnClickListener(v -> { dlg.dismiss(); showChainSheet(); });
     closeBtn.setOnClickListener(v -> dlg.dismiss());
     sheet.setFocusableInTouchMode(true);
     sheet.requestFocus();
@@ -3103,6 +3258,21 @@ public final class MainActivity extends Activity {
           });
       choice.addView(header);
       gap(choice, 10);
+      int homes = 0;
+      boolean extractable = false;
+      for (ProfileConfig.ProfileExit e2 : exitCatalog) {
+        if (!e2.profileId.equals(id) || !e2.residential) continue;
+        homes++;
+        extractable |= e2.extractable();
+      }
+      if (homes > 0) {
+        choice.addView(badge("含住宅落地 · " + homes, theme.goodSurface, theme.goodBorder, theme.goodInk));
+        gap(choice, 6);
+        choice.addView(text("无需切换到此配置，在其他订阅的链式代理中可直接选用。", 13, theme.inkSecondary, false));
+        if (extractable) choice.addView(button("提取到住宅 IP 库", theme.buttonSoftBg, theme.accentPrimary,
+            () -> importResidentialYaml(id, null)));
+        gap(choice, 10);
+      }
 
       String url = store.prefs.getString("url." + id, "");
       if (!url.isEmpty()) {
@@ -3188,7 +3358,8 @@ public final class MainActivity extends Activity {
             (d, i) -> {
               String value = note.getText().toString().trim();
               if (value.isEmpty()) value = store.nextName(id);
-              store.prefs.edit().putString("name." + id, value).apply();
+              store.prefs.edit().putString("name." + id, value)
+                  .putLong("profileRevision", store.prefs.getLong("profileRevision", 0) + 1).apply();
               if (RouteService.active && id.equals(RouteService.liveId))
                 RouteService.detail = value;
               render();
@@ -3325,6 +3496,10 @@ public final class MainActivity extends Activity {
     }
     if (code == 11) {
       service(true);
+      return;
+    }
+    if (code == 13 && data != null && data.getData() != null) {
+      importResidentialYaml("", data.getData());
       return;
     }
     if (code != 12 || data == null || data.getData() == null) return;
@@ -3651,7 +3826,7 @@ public final class MainActivity extends Activity {
     String abi = Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "arm64";
     appearance.addView(
         text(
-            "Lunelle Route 1.3.5  ·  Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")  ·  " + abi,
+            "Lunelle Route 1.3.6  ·  Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")  ·  " + abi,
             12,
             theme.inkMuted,
             false));

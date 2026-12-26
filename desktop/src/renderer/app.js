@@ -164,6 +164,10 @@
       enabled: Boolean(saved?.enabled),
       entry: saved?.entry || '',
       exit: saved?.exit || '',
+      exitProfileId: saved?.exitProfileId || '',
+      exitProxyName: saved?.exitProxyName || '',
+      exitResidentialId: saved?.exitResidentialId || '',
+      missingExit: Boolean(saved?.missingExit),
       scope: saved?.scope || 'gemini',
       optimizeMux: saved?.optimizeMux !== false,
       failover: saved?.failover !== false,
@@ -173,8 +177,23 @@
     };
   }
 
-  const ENTRY_REC_RE = /(香港|HK|新加坡|SG|日本|JP|台湾|TW|韩国|KR|IPLC|IEPL|专线|中转|BGP|CN2|高速)/i;
-  const EXIT_REC_RE = /(家宽|住宅|原生|静态|ISP|AI|GPT|Gemini|Claude|美国|US|英国|UK|纯净|解锁|落地)/i;
+  function sourceRef(item) {
+    return item?.exitProfileId ? { exitProfileId: item.exitProfileId, exitProxyName: item.exitProxyName } : {};
+  }
+
+  function exitPatch(item) {
+    return {
+      exit: item.name,
+      ...sourceRef(item),
+      exitResidentialId: item.exitProfileId ? '' : (item.residentialId || ''),
+      ...(item.isResidential ? { strictNoFallback: true } : {}),
+    };
+  }
+
+  function sameSource(a, b) {
+    return (a?.exitProfileId || '') === (b?.exitProfileId || '') &&
+      (!a?.exitProfileId || a.exitProxyName === b.exitProxyName);
+  }
 
   function formatDelayMeta(delay) {
     if (typeof delay !== 'number' || Number.isNaN(delay)) {
@@ -231,13 +250,27 @@
     return mediaDarkQuery && mediaDarkQuery.matches ? 'dark' : 'light';
   }
 
+  let lastAppliedThemeMode = '';
+  let lastAppliedResolvedTheme = '';
+
   function applyTheme(mode) {
-    const resolved = resolveTheme(mode || 'system');
-    document.documentElement.setAttribute('data-theme', resolved);
-    document.querySelectorAll('#themeModeCards .theme-option').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.themeMode === (mode || 'system'));
-    });
-    if (speedChart) speedChart.scheduleDraw();
+    const targetMode = mode || 'system';
+    const resolved = resolveTheme(targetMode);
+    const themeChanged = resolved !== lastAppliedResolvedTheme;
+    if (themeChanged) {
+      lastAppliedResolvedTheme = resolved;
+      document.documentElement.setAttribute('data-theme', resolved);
+    }
+    if (targetMode !== lastAppliedThemeMode || themeChanged) {
+      lastAppliedThemeMode = targetMode;
+      document.querySelectorAll('#themeModeCards .theme-option').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.themeMode === targetMode);
+      });
+    }
+    if (themeChanged && speedChart) {
+      speedChart.refreshTheme?.();
+      speedChart.scheduleDraw();
+    }
   }
 
   // ==================== MODAL MANAGEMENT ====================
@@ -295,14 +328,39 @@
     store.lastFocusEl = null;
   }
 
-  // ==================== NAVIGATION ====================
+  // ==================== NAVIGATION & LAZY VIEW SCHEDULER ====================
+  const ALL_VIEWS = ['dashboard', 'nodes', 'chain', 'connections', 'profiles', 'settings'];
+  let activeViewName = 'dashboard';
+  const dirtyViews = new Set(ALL_VIEWS);
+  const nodeDelayPillMap = new Map();
+  let delayResortTimer = null;
+  let nodesRenderLimit = 120;
+  let pickerRenderLimit = 150;
+  let pickerOptionsCache = { key: '', catalogRef: null, options: [] };
+  let nodeSearchTimer = null;
+  let pickerSearchTimer = null;
+
+  function renderViewByName(viewName) {
+    dirtyViews.delete(viewName);
+    if (viewName === 'dashboard') renderDashboard();
+    else if (viewName === 'nodes') renderNodesView();
+    else if (viewName === 'chain') renderChainView();
+    else if (viewName === 'connections') renderConnectionsView();
+    else if (viewName === 'profiles') renderProfilesView();
+    else if (viewName === 'settings') renderSettingsView();
+  }
+
   function switchView(viewName) {
+    activeViewName = viewName;
     document.querySelectorAll('.nav-item').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.view === viewName);
     });
     document.querySelectorAll('.view').forEach((sec) => {
       sec.classList.toggle('active', sec.id === `view-${viewName}`);
     });
+    if (dirtyViews.has(viewName)) {
+      renderViewByName(viewName);
+    }
     if (viewName === 'nodes' && store.status.state === 'running') {
       loadGroups({ silent: true });
     }
@@ -311,20 +369,21 @@
     } else {
       stopConnPolling();
     }
-    if (viewName === 'dashboard' && speedChart) {
-      speedChart.scheduleDraw();
+    if (viewName === 'dashboard') {
+      $('sessionTotalText').textContent = `本次 ${formatBytes(store.sessionBytes)}`;
+      if (speedChart) speedChart.scheduleDraw();
     }
   }
 
   // ==================== RENDERING ====================
   function renderAll() {
+    pickerOptionsCache = { key: '', catalogRef: null, options: [] };
     renderChromeAndSidebar();
-    renderDashboard();
-    renderNodesView();
-    renderChainView();
-    renderConnectionsView();
-    renderProfilesView();
-    renderSettingsView();
+    applyTheme(getSettings().themeMode || 'system');
+    for (const view of ALL_VIEWS) {
+      if (view !== activeViewName) dirtyViews.add(view);
+    }
+    renderViewByName(activeViewName);
   }
 
   function renderChromeAndSidebar() {
@@ -616,7 +675,7 @@
     if (chainCfg.enabled && chainCfg.scope === 'gemini' && chainCfg.entry && chainCfg.exit) {
       $('geminiTargetValue').textContent = `链式落地（${chainCfg.entry} → ${chainCfg.exit}）`;
     } else {
-      $('geminiTargetValue').textContent = geminiTarget || '跟随主规则';
+      $('geminiTargetValue').textContent = geminiTarget?.exitProxyName || geminiTarget || '跟随主规则';
     }
     const envDesc = $('antigravityEnvDesc');
     if (envDesc) {
@@ -641,6 +700,13 @@
   }
 
   function renderNodesView() {
+    const cfg = getChainConfig();
+    const localCount = store.state.residentialNodes?.length || 0;
+    const sharedCount = (getActiveProfile()?.chainCatalog?.exits || []).filter(e => e.exitProfileId && e.isResidential).length;
+    $('nodesLanding').hidden = !(localCount || sharedCount || cfg.missingExit || cfg.exitProfileId);
+    $('nodesLandingCount').textContent = `住宅落地 · 独立库 ${localCount} 个，其他配置 ${sharedCount} 个`;
+    $('nodesChainStatus').textContent = cfg.missingExit ? '落地已失效，请重新选择' :
+      `${cfg.enabled ? (store.pendingReconnect ? '待重连' : '链式已启用') : '链式未启用'} · ${cfg.entry || '待选中转'} → ${cfg.exit || '待选落地'}`;
     const strip = $('groupStrip');
     const grid = $('nodesGrid');
     const empty = $('nodesEmptyState');
@@ -669,8 +735,8 @@
       store.selectedGroupName = store.groups[0].name;
     }
 
-    // Render group strip
-    strip.innerHTML = '';
+    // Render group strip in a single fragment commit
+    const stripFrag = document.createDocumentFragment();
     store.groups.forEach((g) => {
       const btn = document.createElement('button');
       btn.className = `group-tab${g.name === store.selectedGroupName ? ' active' : ''}`;
@@ -683,10 +749,12 @@
       `;
       btn.onclick = () => {
         store.selectedGroupName = g.name;
+        nodesRenderLimit = 120;
         renderNodesView();
       };
-      strip.appendChild(btn);
+      stripFrag.appendChild(btn);
     });
+    strip.replaceChildren(stripFrag);
 
     const activeGroup = store.groups.find((g) => g.name === store.selectedGroupName) || store.groups[0];
     let items = [...(activeGroup.proxies || [])];
@@ -710,15 +778,19 @@
       });
     }
 
+    const info = new Set((getActiveProfile()?.chainCatalog?.entries || []).filter(e => e.information).map(e => e.name));
+    if (info.size) items.sort((a, b) => Number(info.has(a.name)) - Number(info.has(b.name)));
     $('nodesCountMeta').textContent = `${items.length} / ${(activeGroup.proxies || []).length} 个节点`;
 
-    grid.innerHTML = '';
+    nodeDelayPillMap.clear();
     if (!items.length) {
       grid.innerHTML = `<div class="glass-card" style="grid-column:1/-1;text-align:center;color:var(--text-secondary);">当前筛选条件下没有匹配的节点</div>`;
       return;
     }
 
-    items.forEach((p) => {
+    const visibleItems = items.length > nodesRenderLimit ? items.slice(0, nodesRenderLimit) : items;
+    const gridFrag = document.createDocumentFragment();
+    visibleItems.forEach((p) => {
       const isSelected = activeGroup.now === p.name;
       const dm = formatDelayMeta(p.delay);
       const card = document.createElement('div');
@@ -736,6 +808,8 @@
           </div>
         </div>
       `;
+      const pill = card.querySelector('.delay-pill');
+      if (pill) nodeDelayPillMap.set(p.name, pill);
       card.onclick = async (ev) => {
         if (ev.target.closest('.node-test-btn')) return;
         await handleSelectNode(activeGroup.name, p.name);
@@ -744,8 +818,23 @@
         ev.stopPropagation();
         openLineTestModal(activeGroup.name, p.name);
       };
-      grid.appendChild(card);
+      gridFrag.appendChild(card);
     });
+    if (items.length > visibleItems.length) {
+      const moreWrap = document.createElement('div');
+      moreWrap.style.cssText = 'grid-column:1/-1;text-align:center;padding:8px 0;';
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'btn btn-secondary btn-sm';
+      moreBtn.textContent = `加载更多节点（已显示 ${visibleItems.length} / ${items.length}）`;
+      moreBtn.onclick = () => {
+        nodesRenderLimit += 160;
+        renderNodesView();
+      };
+      moreWrap.appendChild(moreBtn);
+      gridFrag.appendChild(moreWrap);
+    }
+    grid.replaceChildren(gridFrag);
   }
 
   function renderChainView() {
@@ -811,7 +900,7 @@
 
     $('chainLocalMeta').textContent = getTakeoverMode(settings) === 'tun' ? '虚拟网卡 (TUN)' : '系统代理模式';
     $('chainEntryName').textContent = cfg.entry || '点击选快节点，或点右上自动挑';
-    $('chainExitName').textContent = cfg.exit || '点击选择目标落地节点';
+    $('chainExitName').textContent = cfg.missingExit ? '落地已失效，请重新选择' : cfg.exit || '点击选择目标落地节点';
 
     // Update 3-step beginner progress pills
     const step1Done = Boolean(cfg.exit);
@@ -823,11 +912,13 @@
 
     const catalog = active?.chainCatalog || {};
     const entryInfo = (catalog.entries || []).find((e) => e.name === cfg.entry);
-    const exitInfo = (catalog.exits || []).find((e) => e.name === cfg.exit);
+    const exitInfo = (catalog.exits || []).find(e => sameSource(e, cfg) && e.name === cfg.exit);
     $('chainEntryMeta').textContent = entryInfo
       ? `${entryInfo.isGroup ? '策略组' : entryInfo.type || '代理'} · 第 1 站高速中转`
       : '建议选香港 / 新加坡 / 日本等低延迟线路';
-    $('chainExitMeta').textContent = exitInfo
+    $('chainExitMeta').textContent = cfg.missingExit
+      ? (cfg.enabled && cfg.strictNoFallback ? '防串 IP 严格模式已阻断连接' : '链式代理已停用')
+      : exitInfo?.exitProfileId ? `${exitInfo.type.toUpperCase()} · 来自配置 · ${exitInfo.profileName}` : exitInfo
       ? exitInfo.isResidential
         ? `🏠 ${exitInfo.ispTag || 'ISP住宅'} · ${(exitInfo.type || 'socks5').toUpperCase()} · ${exitInfo.maskedEndpoint || '独立住宅落地'}`
         : `${exitInfo.type || '代理'} · 第 2 站纯净落地`
@@ -864,7 +955,7 @@
     $('testChainBtn').textContent = store.testingChain ? '测速中...' : '测当前链路延迟';
     $('optimizeChainBtn').disabled = busy || !active || !cfg.exit;
     $('optimizeChainBtn').textContent = store.optimizingChain ? '正在自动找最快中转...' : '✨ 一键自动找最快中转';
-    $('chainSwapBtn').disabled = busy || !cfg.entry || !cfg.exit;
+    $('chainSwapBtn').disabled = busy || !cfg.entry || !cfg.exit || Boolean(cfg.exitProfileId);
     $('chainApplyReconnectBtn').disabled = busy || !active;
     $('chainApplyReconnectBtn').textContent = store.status.state === 'running' ? '保存并重连生效' : '保存并启用';
 
@@ -969,6 +1060,20 @@
     renderResidentialSection();
   }
 
+  async function importResidentialYaml(id) {
+    try {
+      const result = id ? await api.extractResidential(id) : await api.importResidentialYaml();
+      if (!result) return;
+      store.state = result.state;
+      const count = result.added.length;
+      if (count && store.status.state === 'running') store.pendingReconnect = true;
+      renderAll();
+      const skipped = result.errors.length;
+      showToast(count ? `已导入 ${count} 个住宅节点${skipped ? '，跳过 ' + skipped + ' 个无效节点' : ''}`
+        : skipped ? '没有可用的住宅节点，请检查参数和前置代理' : '这些节点已在独立住宅库中', count ? 'good' : 'warning');
+    } catch (err) { showToast(err.message || '无法导入住宅 YAML', 'bad'); }
+  }
+
   function renderResidentialSection() {
     const grid = $('residentialNodesGrid');
     const badge = $('residentialCountBadge');
@@ -980,6 +1085,23 @@
     const active = getActiveProfile();
     const cfg = getChainConfig();
     const exits = active?.chainCatalog?.exits || [];
+    const shared = exits.filter(e => e.exitProfileId);
+    const selected = shared.find(e => sameSource(e, cfg));
+    const featured = selected || shared.find(e => e.isResidential) || shared[0];
+    $('crossLanding').hidden = !featured;
+    if (featured) {
+      $('crossLandingName').textContent = featured.name + (featured.isResidential ? ' · 住宅落地' : ' · 跨配置落地');
+      $('crossLandingSource').textContent = `来自配置 · ${featured.profileName}　共 ${shared.length} 个可选落地`;
+      $('useLanding').textContent = selected ? '更换链式落地' : '直接设为链式落地';
+      $('useLanding').onclick = async () => {
+        if (selected) return openTargetPicker('chain-exit');
+        if (await saveChainPatch(exitPatch(featured))) {
+          showToast(featured.isResidential ? '已设为住宅落地，并开启防串 IP 严格模式' : '已设为链式落地', 'good');
+        }
+      };
+      $('extractLanding').hidden = !['socks5', 'http'].includes(featured.type);
+      $('extractLanding').onclick = () => importResidentialYaml(featured.exitProfileId);
+    }
     const resolvedById = new Map();
     exits.forEach((e) => {
       if (e.isResidential && e.residentialId) resolvedById.set(e.residentialId, e.name);
@@ -1036,14 +1158,16 @@
     grid.innerHTML = '';
     if (!nodes.length) {
       grid.innerHTML = `<div class="residential-empty">
-        还没有添加独立住宅 IP。点击右上角<strong>「＋ 批量粘贴导入」</strong>，直接粘贴卖家提供的 <code>ip:port:user:pass</code> 或 <code>socks5://user:pass@ip:port#备注</code>，导入后独立于机场订阅保存，一键作为链式「第 2 站纯净落地」使用。
+        独立库为空。可从 YAML 导入或粘贴住宅代理，其他配置中的落地也能直接选用。
       </div>`;
       return;
     }
 
     nodes.forEach((node) => {
       const resolvedName = resolvedById.get(node.id) || node.name;
-      const isCurrentExit = Boolean(active && cfg.exit === resolvedName);
+      const isCurrentExit = Boolean(
+        active && !cfg.exitProfileId && (cfg.exitResidentialId ? cfg.exitResidentialId === node.id : cfg.exit === resolvedName)
+      );
       const card = document.createElement('div');
       card.className = `residential-node-card${isCurrentExit ? ' is-exit' : ''}`;
       const protoLabel = String(node.protocol || 'socks5').toUpperCase();
@@ -1073,7 +1197,7 @@
           showToast('请先导入一条机场订阅作为第 1 站中转', 'warning');
           return;
         }
-        const ok = await saveChainPatch({ exit: resolvedName, strictNoFallback: true });
+        const ok = await saveChainPatch({ exit: resolvedName, exitResidentialId: node.id, strictNoFallback: true });
         if (ok) {
           store.chainTestResult = null;
           showToast(`已将「${resolvedName}」设为链式落地，并自动开启防串 IP 严格模式`, 'good');
@@ -1418,7 +1542,9 @@
             ? `<div class="quota-box"><div class="quota-details">${escapeHtml(quota.display)}</div></div>`
             : ''
         }
+        ${p.residentialCount ? `<div class="profile-landing"><span class="inline-tag tone-isp">含住宅落地 · ${p.residentialCount}</span>无需切换到此配置，在其他订阅的链式代理中可直接选用。</div>` : ''}
         <div class="profile-actions">
+          ${p.canExtract ? '<button class="btn btn-secondary btn-sm" data-act="extract">提取到住宅库</button>' : ''}
           ${!isActive ? '<button class="btn btn-primary btn-sm" data-act="activate">设为当前</button>' : ''}
           ${p.url ? '<button class="btn btn-secondary btn-sm" data-act="refresh">更新订阅</button>' : ''}
           <button class="btn btn-secondary btn-sm" data-act="rename">重命名</button>
@@ -1426,6 +1552,8 @@
         </div>
       `;
 
+      const extractBtn = card.querySelector('[data-act="extract"]');
+      if (extractBtn) extractBtn.onclick = () => importResidentialYaml(p.id);
       const activateBtn = card.querySelector('[data-act="activate"]');
       if (activateBtn) {
         activateBtn.onclick = async () => {
@@ -1447,9 +1575,10 @@
           refreshBtn.disabled = true;
           refreshBtn.textContent = '更新中...';
           try {
-            const nextState = await api.importSubscription({ existingId: p.id, name: p.name, url: p.url });
+            const nextState = await api.importSubscription({ existingId: p.id, name: p.name });
             if (nextState) store.state = nextState;
-            if (isActive && store.status.state === 'running') store.pendingReconnect = true;
+            if ((isActive || getChainConfig().exitProfileId === p.id || getGeminiTarget()?.exitProfileId === p.id) &&
+                store.status.state === 'running') store.pendingReconnect = true;
             renderAll();
             showToast(`「${p.name}」订阅已更新`, 'good');
           } catch (err) {
@@ -1471,7 +1600,9 @@
 
       card.querySelector('[data-act="delete"]').onclick = () => {
         store.pendingDeleteProfileId = p.id;
-        $('confirmDeleteText').textContent = `确定要删除配置「${p.name}」吗？该配置的本地 YAML 将一并移除。`;
+        const referenced = Object.values(store.state.chainConfigs || {}).some(c => c.enabled && c.exitProfileId === p.id);
+        $('confirmDeleteText').textContent = `确定要删除配置「${p.name}」吗？该配置的本地 YAML 将一并移除。` +
+          (referenced ? '使用该配置落地的链路将失效，严格模式会阻断连接。' : '');
         openModal('modalConfirmDelete');
       };
 
@@ -1889,9 +2020,12 @@
       showToast('请先导入订阅配置', 'warning');
       return false;
     }
-    const next = { ...getChainConfig(), ...patch };
     try {
-      const nextState = await api.setChainConfig(next);
+      const nextState = await api.setChainConfig(patch);
+      if ('exit' in patch || 'entry' in patch) {
+        store.chainTestResult = null;
+        if ('exit' in patch) store.chainOptimizeResults = [];
+      }
       if (nextState) store.state = nextState;
       resetResidentialExitView();
       if (store.status.state === 'running') store.pendingReconnect = true;
@@ -1916,7 +2050,7 @@
     store.testingChain = true;
     renderChainView();
     try {
-      const res = await api.testChain({ entry: cfg.entry, exit: cfg.exit, optimizeMux: cfg.optimizeMux });
+      const res = await api.testChain({ entry: cfg.entry, exit: cfg.exit, ...sourceRef(cfg), optimizeMux: cfg.optimizeMux });
       store.chainTestResult = res;
       showToast(res?.summary || (res?.ok ? '链式测速完成' : '链式测速异常'), res?.ok ? 'good' : 'warning');
     } catch (err) {
@@ -1938,7 +2072,7 @@
     store.chainOptimizeResults = [];
     renderChainView();
     try {
-      const res = await api.optimizeChainEntry({ exit: cfg.exit, maxCandidates: 6, optimizeMux: cfg.optimizeMux });
+      const res = await api.optimizeChainEntry({ exit: cfg.exit, ...sourceRef(cfg), maxCandidates: 6, optimizeMux: cfg.optimizeMux });
       store.chainOptimizeResults = Array.isArray(res?.results) ? res.results : [];
       if (res?.bestEntry) {
         await saveChainPatch({ entry: res.bestEntry }, { autoReconnect: false });
@@ -1975,12 +2109,14 @@
       gemini: ['选择 Gemini 出口目标', '将 13 条 Gemini 核心域名优先路由至指定策略组或节点'],
       dns: ['选择隐私 DNS 出口', '仅影响网站解析器，不影响节点域名加密引导'],
       'chain-entry': ['选择前置中转节点 (Entry)', '作为第 1 跳高速入口连接纯净落地节点（支持节点或策略组）'],
-      'chain-exit': ['选择纯净落地节点 (Exit)', '作为第 2 跳最终出口（仅支持具体代理节点，避免策略组套娃环路）'],
+      'chain-exit': ['选择链式落地', '直接选用其他配置中的节点，无需切换订阅。住宅落地将自动开启防串 IP 严格模式。'],
     };
     const [t, sub] = titles[mode] || ['选择目标', ''];
     $('modalTargetTitle').textContent = t;
     $('modalTargetSub').textContent = sub;
+    $('targetSearchInput').placeholder = mode === 'chain-exit' || mode === 'gemini' ? '搜索节点或来源配置' : '搜索节点或策略组';
     $('targetSearchInput').value = '';
+    pickerOptionsCache = { key: '', catalogRef: null, options: [] };
     renderTargetPickerList('');
     openModal('modalTargetPicker');
     setTimeout(() => $('targetSearchInput').focus(), 40);
@@ -1990,108 +2126,110 @@
     const active = getActiveProfile();
     if (!active) return [];
     const cfg = getChainConfig();
-    if (mode === 'chain-entry') {
-      const entries = active.chainCatalog?.entries || [];
-      return entries.map((e) => e.name).filter((n) => n && n !== cfg.exit);
-    }
-    if (mode === 'chain-exit') {
-      const exits = active.chainCatalog?.exits || [];
-      return exits.map((e) => e.name).filter((n) => n && n !== cfg.entry);
-    }
-    const list =
-      mode === 'dns'
-        ? active.dnsTargets || active.targets || []
-        : active.geminiTargets || active.targets || [];
-    return Array.from(new Set(list)).filter((t) => {
-      if (!t || t === 'REJECT' || t === 'GLOBAL') return false;
-      if (mode === 'dns' && /[&=]/.test(t)) return false;
-      return true;
-    });
+    const { entries = [], exits = [] } = active.chainCatalog || {};
+    if (mode === 'chain-entry') return entries.filter(e => cfg.exitProfileId || e.name !== cfg.exit);
+    if (mode === 'chain-exit') return exits.filter(e => e.exitProfileId || e.name !== cfg.entry);
+    const targets = mode === 'dns' ? active.dnsTargets || [] : active.geminiTargets || [];
+    const local = new Map(exits.filter(e => !e.exitProfileId).map(e => [e.name, e]));
+    const items = targets.filter(name => name !== 'GLOBAL').map(name => local.get(name) || { name });
+    return mode === 'dns' ? items : [...items, ...exits.filter(e => e.exitProfileId)];
   }
 
-  function renderTargetPickerList(filterText) {
+  function renderTargetPickerList(filterText, { resetLimit = true } = {}) {
+    if (resetLimit) pickerRenderLimit = 150;
     const mode = store.activePickerMode;
     const isGemini = mode === 'gemini';
     const isDns = mode === 'dns';
     const cfg = getChainConfig();
+    const active = getActiveProfile();
     const current = isGemini ? getGeminiTarget() : isDns ? getDnsTarget() : mode === 'chain-entry' ? cfg.entry : cfg.exit;
     const list = $('targetPickerList');
     const q = (filterText || '').trim().toLowerCase();
 
     const baseOpts = isGemini
-      ? [{ value: '', label: '跟随主规则（默认）' }]
+      ? [{ value: '', label: '跟随主规则（默认）', searchKey: '跟随主规则 默认' }]
       : isDns
-      ? [{ value: '', label: '加密直连（默认）' }]
+      ? [{ value: '', label: '加密直连（默认）', searchKey: '加密直连 默认' }]
       : [];
 
-    const rawOpts = collectTargetOptions(mode);
-    const active = getActiveProfile();
-    const roleMap = new Map();
-    const resExitSet = new Set();
-    const exitTagMap = new Map();
-    if (mode === 'chain-entry') {
-      (active?.chainCatalog?.entries || []).forEach((e) => roleMap.set(e.name, e.recommendedRole || ''));
-    } else if (mode === 'chain-exit') {
-      (active?.chainCatalog?.exits || []).forEach((e) => {
-        roleMap.set(e.name, e.recommendedRole || '');
-        if (e.isResidential) {
-          resExitSet.add(e.name);
-          exitTagMap.set(e.name, e.ispTag || 'ISP住宅');
-        }
-      });
-    }
-    const taggedOpts = rawOpts.map((t) => {
-      let recLabel = '';
-      let recTone = '';
-      let priority = 0;
-      const role = roleMap.get(t);
-      if (mode === 'chain-exit' && resExitSet.has(t)) {
-        recLabel = `🏠 ${exitTagMap.get(t)}`;
-        recTone = 'tone-isp';
-        priority = 2;
-      } else if (mode === 'chain-entry' && (role === 'entry' || (!role && !roleMap.has(t) && ENTRY_REC_RE.test(t)))) {
-        recLabel = '推荐中转';
-        recTone = 'tone-good';
-        priority = 1;
-      } else if (mode === 'chain-exit' && (role === 'exit' || (!role && !roleMap.has(t) && EXIT_REC_RE.test(t)))) {
-        recLabel = '推荐落地';
-        recTone = 'tone-neutral';
-        priority = 1;
-      }
-      return { value: t, label: t, recLabel, recTone, priority, isResidential: resExitSet.has(t) };
-    });
-    if (mode === 'chain-entry' || mode === 'chain-exit') {
-      taggedOpts.sort((a, b) => b.priority - a.priority);
+    const currentSource = isGemini ? current : mode === 'chain-exit' ? cfg : null;
+    const catalogRef = active?.chainCatalog || null;
+    const catalogKey = `${mode}|${active?.id || ''}|${cfg.entry}|${cfg.exit}|${cfg.exitProfileId || ''}|${cfg.exitResidentialId || ''}`;
+    let taggedOpts;
+    if (pickerOptionsCache.key === catalogKey && pickerOptionsCache.catalogRef === catalogRef && catalogRef !== null) {
+      taggedOpts = pickerOptionsCache.options;
+    } else {
+      taggedOpts = collectTargetOptions(mode).map(item => {
+        const { name, isResidential, recommendedRole, residentialId, exitProfileId, information } = item;
+        const recommended = recommendedRole === (mode === 'chain-entry' ? 'entry' : 'exit');
+        const grouped = mode === 'chain-exit' || isGemini;
+        let group = '', priority = 0, recLabel = '', recTone = '';
+        if (information) {
+          priority = -1;
+          group = '订阅信息';
+        } else if (grouped && residentialId) {
+          group = '独立 ISP 住宅库';
+          priority = 4;
+          recLabel = item.ispTag || '住宅';
+          recTone = 'tone-isp';
+        } else if (exitProfileId) {
+          group = '其他配置中的落地';
+          priority = isResidential ? 3 : 2;
+          recLabel = '来自配置 · ' + item.profileName;
+          recTone = isResidential ? 'tone-isp' : 'tone-neutral';
+        } else if (mode === 'chain-exit') {
+          group = recommended ? '当前订阅推荐落地' : '其他节点';
+          priority = recommended ? 1 : 0;
+        } else if (mode === 'chain-entry' && recommended) {
+          priority = 1;
+          recLabel = '推荐中转';
+          recTone = 'tone-good';
+        } else if (isGemini) group = '当前配置';
+        return { item, value: name, label: name, group, recLabel, recTone, priority, isResidential,
+          searchKey: `${name} ${recLabel} ${group}`.toLowerCase() };
+      }).sort((a, b) => b.priority - a.priority);
+      pickerOptionsCache = { key: catalogKey, catalogRef, options: taggedOpts };
     }
 
-    const options = [...baseOpts, ...taggedOpts].filter(
-      (opt) => !q || opt.label.toLowerCase().includes(q)
-    );
+    const options = q
+      ? [...baseOpts, ...taggedOpts].filter((opt) => opt.searchKey.includes(q))
+      : [...baseOpts, ...taggedOpts];
 
-    list.innerHTML = '';
     if (!options.length) {
-      list.innerHTML = `<div class="chain-rank-empty">当前配置中没有可选节点，请先导入含节点的订阅。</div>`;
+      list.innerHTML = '';
+      list.textContent = q ? '未找到匹配项，请更换关键词' : '没有可选节点，请先导入含节点的配置';
       return;
     }
-    options.forEach((opt) => {
+    const visible = options.length > pickerRenderLimit ? options.slice(0, pickerRenderLimit) : options;
+    const frag = document.createDocumentFragment();
+    let lastGroup = '';
+    visible.forEach((opt) => {
+      if (opt.group && opt.group !== lastGroup) {
+        const heading = document.createElement('div');
+        heading.className = 'picker-group';
+        heading.textContent = lastGroup = opt.group;
+        frag.appendChild(heading);
+      }
+      const chosen = mode === 'chain-exit' && opt.item?.residentialId && cfg.exitResidentialId
+        ? opt.item.residentialId === cfg.exitResidentialId
+        : sameSource(opt.item, currentSource) && opt.value === (current?.exitProxyName || current);
       const btn = document.createElement('button');
-      btn.className = `picker-item${opt.value === current ? ' active' : ''}`;
+      btn.className = `picker-item${chosen ? ' active' : ''}`;
+      btn.setAttribute('aria-pressed', String(chosen));
       const tagHtml = opt.recLabel ? `<span class="picker-rec-tag ${opt.recTone}">${escapeHtml(opt.recLabel)}</span>` : '';
-      btn.innerHTML = `<span class="picker-item-left">${tagHtml}<span>${escapeHtml(opt.label)}</span></span>${opt.value === current ? '<span>✓</span>' : ''}`;
+      btn.innerHTML = `<span class="picker-item-left">${tagHtml}<span>${escapeHtml(opt.label)}</span></span>${chosen ? '<span>已选</span>' : ''}`;
       btn.onclick = async () => {
         try {
           if (mode === 'chain-entry' || mode === 'chain-exit') {
             const patch = mode === 'chain-entry'
               ? { entry: opt.value }
-              : opt.isResidential
-              ? { exit: opt.value, strictNoFallback: true }
-              : { exit: opt.value };
+              : exitPatch(opt.item);
             const ok = await saveChainPatch(patch);
             if (ok) {
               store.chainTestResult = null;
               closeAllModals();
               showToast(
-                opt.isResidential
+                mode === 'chain-exit' && opt.isResidential
                   ? `已选用 ISP 住宅落地「${opt.label}」，并自动开启防串 IP 严格模式`
                   : `已设置${mode === 'chain-entry' ? '前置中转' : '纯净落地'}：${opt.label}`,
                 'good'
@@ -2099,7 +2237,7 @@
             }
             return;
           }
-          const nextState = isGemini ? await api.setGeminiTarget(opt.value) : await api.setDnsTarget(opt.value);
+          const nextState = isGemini ? await api.setGeminiTarget(opt.item?.exitProfileId ? sourceRef(opt.item) : opt.value) : await api.setDnsTarget(opt.value);
           if (nextState) store.state = nextState;
           if (store.status.state === 'running') store.pendingReconnect = true;
           closeAllModals();
@@ -2114,8 +2252,21 @@
           showToast(err.message || '保存目标失败', 'bad');
         }
       };
-      list.appendChild(btn);
+      frag.appendChild(btn);
     });
+    if (options.length > visible.length) {
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'btn btn-secondary btn-sm';
+      moreBtn.style.cssText = 'width:100%;margin-top:6px;';
+      moreBtn.textContent = `加载更多选项（已显示 ${visible.length} / ${options.length}）`;
+      moreBtn.onclick = () => {
+        pickerRenderLimit += 200;
+        renderTargetPickerList(filterText, { resetLimit: false });
+      };
+      frag.appendChild(moreBtn);
+    }
+    list.replaceChildren(frag);
   }
 
   // ==================== EVENT BINDING ====================
@@ -2152,6 +2303,8 @@
       btn.onclick = () => switchView(btn.dataset.view);
     });
     bindKeyActivate($('sidebarProfileBtn'), () => switchView('profiles'));
+    $('nodesOpenChain').onclick = () => switchView('chain');
+    $('openResidentialYamlBtn').onclick = () => importResidentialYaml();
     $('nodesGoConnectBtn').onclick = () => switchView('dashboard');
     if ($('connsGoConnectBtn')) $('connsGoConnectBtn').onclick = () => switchView('dashboard');
     if ($('refreshConnsBtn')) $('refreshConnsBtn').onclick = () => refreshConnections({ silent: false });
@@ -2313,7 +2466,7 @@
           showToast(
             errCount > 0
               ? `成功导入 ${addedCount} 条住宅 IP（跳过 ${errCount} 条无效行）`
-              : `成功导入 ${addedCount} 条住宅 IP`,
+              : addedCount ? `成功导入 ${addedCount} 条住宅 IP` : '没有新增节点，已跳过重复项',
             addedCount > 0 ? 'good' : 'warning'
           );
         } catch (err) {
@@ -2455,7 +2608,7 @@
         showToast('请先选好第 1 站「高速中转」和第 2 站「纯净落地」节点', 'warning');
         return;
       }
-      const nextCfg = { ...cfg, enabled: true };
+      const nextCfg = { enabled: true };
       const ok = await saveChainPatch(nextCfg, { autoReconnect: store.status.state === 'running' });
       if (ok && store.status.state !== 'running') {
         showToast('链式代理已开启并保存，点击概览电源键连接即可生效', 'good');
@@ -2467,7 +2620,9 @@
     $('testAllDelaysBtn').onclick = handleTestAllDelays;
     $('nodeSearchInput').oninput = (ev) => {
       store.nodeSearch = ev.target.value;
-      renderNodesView();
+      nodesRenderLimit = 120;
+      clearTimeout(nodeSearchTimer);
+      nodeSearchTimer = setTimeout(() => renderNodesView(), 50);
     };
     document.querySelectorAll('#nodeFilterPills .pill-btn').forEach((btn) => {
       btn.onclick = () => {
@@ -2667,8 +2822,12 @@
       card.onclick = () => runLineTest(card.dataset.testMode);
     });
 
-    // Target picker search
-    $('targetSearchInput').oninput = (ev) => renderTargetPickerList(ev.target.value);
+    // Target picker search (debounced for 1000+ node subscriptions)
+    $('targetSearchInput').oninput = (ev) => {
+      const value = ev.target.value;
+      clearTimeout(pickerSearchTimer);
+      pickerSearchTimer = setTimeout(() => renderTargetPickerList(value), 50);
+    };
 
     // Modal closing
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
@@ -2719,9 +2878,11 @@
         const down = Math.max(0, Number(sample?.down) || 0);
         const up = Math.max(0, Number(sample?.up) || 0);
         store.sessionBytes += down + up;
-        $('downSpeedText').textContent = formatSpeed(down);
-        $('upSpeedText').textContent = formatSpeed(up);
-        $('sessionTotalText').textContent = `本次 ${formatBytes(store.sessionBytes)}`;
+        if (!document.hidden && activeViewName === 'dashboard') {
+          $('downSpeedText').textContent = formatSpeed(down);
+          $('upSpeedText').textContent = formatSpeed(up);
+          $('sessionTotalText').textContent = `本次 ${formatBytes(store.sessionBytes)}`;
+        }
         if (speedChart) speedChart.push(down, up);
       });
     }
@@ -2736,8 +2897,25 @@
             if (p.name === node) p.delay = delay;
           });
         });
-        if ($('view-nodes').classList.contains('active')) {
-          renderNodesView();
+        if (activeViewName !== 'nodes') {
+          dirtyViews.add('nodes');
+          return;
+        }
+        if (group && group !== store.selectedGroupName) return;
+        if (store.nodeFilter === 'all') {
+          const pill = nodeDelayPillMap.get(node);
+          if (pill) {
+            const dm = formatDelayMeta(delay);
+            pill.className = `delay-pill tone-${dm.tone} tabular-nums`;
+            pill.textContent = dm.text;
+            return;
+          }
+        }
+        if (!delayResortTimer) {
+          delayResortTimer = setTimeout(() => {
+            delayResortTimer = null;
+            if (activeViewName === 'nodes') renderNodesView();
+          }, 120);
         }
       });
     }

@@ -13,43 +13,65 @@ final class RouteEvents {
   private volatile boolean tracking;
   private volatile String activeChainName = "";
   private volatile int generation;
+  static volatile java.util.function.Consumer<Boolean> observingSink;
 
-  synchronized void begin(boolean googleOn, Set<String> owners) {
+  static void syncNativeGate() {
+    java.util.function.Consumer<Boolean> sink = observingSink;
+    if (sink == null) return;
+    RouteEvents ev = RouteService.events;
+    VpnCheck probe = RouteService.webCheck;
+    WebTrace line = LineTest.activeTrace();
+    boolean need = (ev != null && (ev.tracking || ev.enabled))
+        || (probe != null && probe.trace.listening())
+        || (line != null && line.listening());
+    sink.accept(Boolean.valueOf(need));
+  }
+
+  void begin(boolean googleOn, Set<String> owners) {
     begin(googleOn, false, "", owners);
   }
 
-  synchronized void begin(boolean googleOn, boolean trackConnections, Set<String> owners) {
+  void begin(boolean googleOn, boolean trackConnections, Set<String> owners) {
     begin(googleOn, trackConnections, "", owners);
   }
 
-  synchronized void begin(
+  void begin(
       boolean googleOn, boolean trackConnections, String chainNodeName, Set<String> owners) {
-    generation++;
-    packages = new HashSet<>(owners);
-    packages.add(ProfileConfig.GOOGLE);
-    packages.add(ProfileConfig.GEMINI);
-    lines.clear();
-    connections.clear();
-    activeChainName = chainNodeName == null ? "" : chainNodeName.trim();
-    connections.setActiveChainName(activeChainName);
-    enabled = googleOn;
-    tracking = trackConnections;
+    synchronized (this) {
+      generation++;
+      packages = new HashSet<>(owners);
+      packages.add(ProfileConfig.GOOGLE);
+      packages.add(ProfileConfig.GEMINI);
+      lines.clear();
+      connections.clear();
+      activeChainName = chainNodeName == null ? "" : chainNodeName.trim();
+      connections.setActiveChainName(activeChainName);
+      enabled = googleOn;
+      tracking = trackConnections;
+    }
+    syncNativeGate();
   }
 
-  synchronized void stopTracking() {
-    generation++;
-    tracking = false;
-    connections.clear();
+  void stopTracking() {
+    synchronized (this) {
+      generation++;
+      tracking = false;
+      connections.clear();
+    }
+    syncNativeGate();
   }
 
-  synchronized void end() {
-    generation++;
-    tracking = false;
-    enabled = false;
-    activeChainName = "";
-    lines.clear();
-    connections.clear();
-    connections.setActiveChainName("");
+  void end() {
+    synchronized (this) {
+      generation++;
+      tracking = false;
+      enabled = false;
+      activeChainName = "";
+      lines.clear();
+      connections.clear();
+      connections.setActiveChainName("");
+    }
+    syncNativeGate();
   }
 
   ConnectionLog.Summary connectionSummary() {

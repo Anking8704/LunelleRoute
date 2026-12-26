@@ -27,6 +27,9 @@ final class SpeedChart extends View {
   private long[][] data = {new long[0], new long[0]};
   private ThemePalette palette;
   private int lastGradHeight = -1;
+  private float density = 1f;
+  private long lastPeakValue = -1L;
+  private String lastPeakLabel = "峰值 0 B/s";
 
   SpeedChart(Context c) {
     this(c, ThemePalette.resolve(c, ThemePalette.MODE_LIGHT));
@@ -41,6 +44,7 @@ final class SpeedChart extends View {
   void applyTheme(ThemePalette theme) {
     this.palette = theme;
     float d = getResources().getDisplayMetrics().density;
+    this.density = d;
 
     gridPen.setStyle(Paint.Style.STROKE);
     gridPen.setStrokeWidth(Math.max(1f, d));
@@ -85,7 +89,7 @@ final class SpeedChart extends View {
   protected void onDraw(Canvas c) {
     int w = getWidth(), h = getHeight();
     if (w <= 0 || h <= 0 || palette == null) return;
-    float d = getResources().getDisplayMetrics().density;
+    float d = density;
     float topPad = 13f * d;
     float bottomPad = 5f * d;
     float chartH = Math.max(1f, h - topPad - bottomPad);
@@ -118,7 +122,11 @@ final class SpeedChart extends View {
     drawSeries(c, data[0], w, chartH, baseY, scaleMax, upLine, upFill, palette.chartUpLine, d);
     drawSeries(c, data[1], w, chartH, baseY, scaleMax, downLine, downFill, palette.chartDownLine, d);
 
-    c.drawText(formatPeak(observedMax), w - 2f * d, topPad - 3f * d, labelPen);
+    if (observedMax != lastPeakValue) {
+      lastPeakValue = observedMax;
+      lastPeakLabel = formatPeak(observedMax);
+    }
+    c.drawText(lastPeakLabel, w - 2f * d, topPad - 3f * d, labelPen);
   }
 
   private void drawSeries(

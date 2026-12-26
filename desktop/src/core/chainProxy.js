@@ -1,7 +1,8 @@
 'use strict';
 
 const yaml = require('js-yaml');
-const { injectResidentialIntoYaml, maskEndpoint, RESERVED_NAMES } = require('./residentialProxy');
+const { isInformationNode, isResidentialProxy } = require('./aiPresets');
+const { injectResidentialIntoYaml, maskEndpoint, RESERVED_NAMES, profileTransports } = require('./residentialProxy');
 
 const CHAIN_PROXY_BASE_NAME = '链式落地';
 const DEFAULT_CHAIN = Object.freeze({ enabled: false, entry: '', exit: '', scope: 'gemini', optimizeMux: true });
@@ -40,12 +41,69 @@ function resolveResidential(rawYaml, residentialNodes = [], document) {
   if (!residentialNodes.length) return { nodes: [], nameMap: new Map() };
   const doc = document ?? yaml.load(rawYaml, { schema: chainSchema });
   const reserved = array(doc.rules).length ? [] : [defaultRouteTarget(doc)];
-  return injectResidentialIntoYaml(rawYaml, residentialNodes, reserved);
+  return injectResidentialIntoYaml(rawYaml, residentialNodes, reserved, doc);
 }
 
-function createChainGraph(rawYaml, { residentialNodes = [] } = {}) {
+const MISSING_PROFILE_EXIT = '跨配置落地已失效，来源配置或节点已删除、改名或无法读取。请重新选择落地。';
+
+// Keep source transports private. The renderer only receives the explicitly projected catalog.
+function scanProfileExits({ id, name, rawYaml }) {
+  if (!id || typeof rawYaml !== 'string' || Buffer.byteLength(rawYaml) > 8 * 1024 * 1024) return [];
+  try {
+    const doc = yaml.load(rawYaml, { schema: chainSchema });
+    const proxies = profileTransports(doc, rawYaml);
+    const seen = new Set([...builtins, ...array(doc?.['proxy-groups']).map(g => String(g?.name ?? ''))]);
+    const duplicates = new Set();
+    for (const p of proxies) {
+      if (seen.has(p?.name)) duplicates.add(p.name);
+      seen.add(p?.name);
+    }
+    const exits = [];
+    for (const source of proxies) {
+      if (typeof source?.name !== 'string' || !source.name.trim() || /[\x00-\x1f\x7f]/.test(source.name) ||
+          duplicates.has(source.name) || isInformationNode(source.name)) continue;
+      const proxy = source.type === 'https' ? { ...source, type: 'http', tls: true } : source;
+      if (!proxyTypes.has(proxy.type)) continue;
+      if (!['wireguard', 'tailscale', 'zerotier', 'easytier', 'openvpn'].includes(proxy.type) &&
+          (typeof proxy.server !== 'string' || !proxy.server.trim() ||
+           (!proxy.ports && !(/^\d+$/.test(proxy.port) && proxy.port > 0 && proxy.port <= 65535)))) continue;
+      if (proxy['dialer-proxy'] && proxy['dialer-proxy'] !== 'DIRECT') continue;
+      exits.push({ proxy, exitProfileId: id, exitProxyName: proxy.name, profileName: name,
+        name: proxy.name, type: proxy.type, isResidential: isResidentialProxy(proxy) });
+    }
+    return exits;
+  } catch { return []; }
+}
+
+function profileExitMetadata({ name, type, exitProfileId, exitProxyName, profileName, isResidential }) {
+  return { name, type, exitProfileId, exitProxyName, profileName, isResidential };
+}
+
+function findProfileExit(exits, ref) {
+  return exits.find(e => e.exitProfileId === ref?.exitProfileId && e.exitProxyName === ref.exitProxyName);
+}
+
+function requireProfileExit(exits, ref) {
+  const selected = findProfileExit(exits, ref);
+  if (!selected) throw Object.assign(Error(MISSING_PROFILE_EXIT + '无法使用依赖其他前置代理的节点。'),
+    { code: 'MISSING_PROFILE_EXIT' });
+  return selected;
+}
+
+function directProfileProxy(exits, ref, taken) {
+  const node = structuredClone(requireProfileExit(exits, ref).proxy);
+  node.name = uniqueName('跨配置落地', new Set(taken));
+  delete node['dialer-proxy'];
+  return node;
+}
+
+function createChainGraph(rawYaml, { residentialNodes = [], crossProfileExits = [], doc: preParsedDoc, residential: preResolved } = {}) {
   if (typeof rawYaml !== 'string' || Buffer.byteLength(rawYaml) > 8 * 1024 * 1024) throw Error('订阅 YAML 无效。');
-  const doc = yaml.load(rawYaml, { schema: chainSchema });
+  let doc = preParsedDoc;
+  if (doc === undefined) {
+    try { doc = yaml.load(rawYaml, { schema: chainSchema }); }
+    catch { throw Error('订阅 YAML 格式无效，请检查缩进和引号。'); }
+  }
   const nodes = new Map(), groups = new Set(), duplicates = new Set();
   function add(node, isGroup) {
     if (typeof node?.name !== 'string' || !node.name || typeof node.type !== 'string') return;
@@ -56,7 +114,7 @@ function createChainGraph(rawYaml, { residentialNodes = [] } = {}) {
   for (const p of array(doc?.proxies)) add(p, false);
   for (const g of array(doc?.['proxy-groups'])) add(g, true);
   const concrete = [...nodes.keys()].filter(name => !groups.has(name));
-  const residential = resolveResidential(rawYaml, residentialNodes, doc);
+  const residential = preResolved ?? resolveResidential(rawYaml, residentialNodes, doc);
   const residentialIds = [...residential.nameMap.keys()];
   const metadata = new Map();
   residential.nodes.forEach((node, i) => {
@@ -120,25 +178,70 @@ function createChainGraph(rawYaml, { residentialNodes = [] } = {}) {
   }
   function catalog() {
     const entries = [], exits = [], homeExits = [];
+    // Memoize walk validity & upstream reachability across nodes so large profiles with
+    // many include-all / nested groups compute in O(V + E) instead of O(G * V).
+    const stateMemo = new Map(); // name -> 0 (invalid) | 1 (valid, no upstream) | 2 (valid, has upstream)
+    const visiting = new Set();
+    const concreteHasUpstream = concrete.some(member => {
+      const n = nodes.get(member);
+      return n && proxyTypes.has(n.type);
+    });
+    function resolveState(name) {
+      if (builtins.has(name)) return 1;
+      if (name === 'GLOBAL' || !nodes.has(name) || duplicates.has(name)) return 0;
+      if (visiting.has(name)) return 0;
+      const cached = stateMemo.get(name);
+      if (cached !== undefined) return cached;
+      visiting.add(name);
+      let status = 1;
+      try {
+        const n = nodes.get(name);
+        if (groups.has(name)) {
+          if (array(n.use).length || n['include-all-providers'] || n['include-all'] ||
+              (n['include-all-proxies'] && concreteHasUpstream)) status = 2;
+        } else if (proxyTypes.has(n.type)) {
+          status = 2;
+        }
+        const deps = dependencies(name);
+        for (let i = 0; i < deps.length; i++) {
+          const child = resolveState(deps[i]);
+          if (child === 0) { status = 0; break; }
+          if (child === 2) status = 2;
+        }
+      } catch {
+        status = 0;
+      } finally {
+        visiting.delete(name);
+      }
+      stateMemo.set(name, status);
+      return status;
+    }
     for (const [name, { type }] of nodes) {
       if (!eligible(name)) continue;
-      try { if (!hasUpstream(walk(name))) continue; } catch { continue; }
+      if (resolveState(name) !== 2) continue;
       const isGroup = groups.has(name);
       entries.push({ name, type, isGroup, ...metadata.get(name) });
       if (metadata.has(name)) homeExits.push({ name, type, ...metadata.get(name) });
       else if (!isGroup) exits.push({ name, type });
     }
-    return { entries, exits: [...homeExits, ...exits] };
+    const external = crossProfileExits.map(profileExitMetadata);
+    const infoLast = (a, b) => Number(isInformationNode(a.name)) - Number(isInformationNode(b.name));
+    return { entries: entries.sort(infoLast), exits: [...homeExits, ...external, ...exits.sort(infoLast)] };
   }
-  function analyze({ entry, exit, optimizeMux = true, strictNoFallback = false, failover = true, ipv6 = false }) {
-    const first = nodes.get(entry), last = nodes.get(exit);
+  function analyze(options) {
+    const { entry, exit, optimizeMux = true, strictNoFallback = false, failover = true, ipv6 = false } = options;
+    const foreign = options.exitProfileId && findProfileExit(crossProfileExits, options);
+    const first = nodes.get(entry), last = options.exitProfileId ? foreign?.proxy : nodes.get(exit);
     const result = { ok: false, warnings: [], entryType: first?.type, exitType: last?.type,
-      supportsUdp: false, strippedSmux: false, isResidentialExit: metadata.has(exit) };
+      supportsUdp: false, strippedSmux: false, isResidentialExit: foreign ? foreign.isResidential : metadata.has(exit) };
     try {
       if (!eligible(entry)) throw Error('请选择有效的中转节点或策略组。');
-      if (!eligible(exit) || groups.has(exit)) throw Error('落地必须是订阅中的具体代理节点。');
-      walk(exit);
-      const reachable = walk(entry, exit);
+      if (options.exitProfileId) requireProfileExit(crossProfileExits, options);
+      else {
+        if (!eligible(exit) || groups.has(exit)) throw Error('落地必须是订阅中的具体代理节点。');
+        walk(exit);
+      }
+      const reachable = walk(entry, foreign ? undefined : exit);
       if (!hasUpstream(reachable)) throw Error('中转策略组没有可用的代理节点。');
       const path = [...reachable].map(name => nodes.get(name));
       if (path.some(p => p['dialer-proxy'])) result.warnings.push('中转已有前置代理，三跳及以上链路可能增加延迟。');
@@ -167,7 +270,8 @@ function createChainGraph(rawYaml, { residentialNodes = [] } = {}) {
     if (!result.ok) throw Error(result.error);
     const taken = new Set([...reservedNames, ...(options.takenNames ?? [])]);
     const chainName = uniqueName(CHAIN_PROXY_BASE_NAME, taken);
-    const proxyNode = structuredClone(nodes.get(options.exit));
+    const proxyNode = structuredClone(options.exitProfileId
+      ? requireProfileExit(crossProfileExits, options).proxy : nodes.get(options.exit));
     proxyNode.name = chainName;
     proxyNode['dialer-proxy'] = options.entry;
     if (result.strippedSmux) delete proxyNode.smux;
@@ -192,9 +296,12 @@ const extractChainCatalog = (rawYaml, options) => createChainGraph(rawYaml, opti
 const buildChainedProxy = options => createChainGraph(options.rawYaml, options).build(options);
 
 function prepareChainProbes({ rawYaml, entry, exit, candidates, maxCandidates = 6, optimizeMux = true, delays = new Map(), residentialNodes = [], ...settings }) {
-  const graph = createChainGraph(rawYaml, { residentialNodes });
+  const crossProfileExits = settings.crossProfileExits ?? [];
+  const graph = createChainGraph(rawYaml, { residentialNodes, crossProfileExits });
   const { exits } = graph.catalog();
-  if (!exits.some(p => p.name === exit)) throw Error('请选择有效的落地节点。');
+  const local = exits.filter(p => !p.exitProfileId);
+  if (settings.exitProfileId) exit = requireProfileExit(crossProfileExits, settings).exitProxyName;
+  else if (!local.some(p => p.name === exit)) throw Error('请选择有效的落地节点。');
   if (!Number.isSafeInteger(maxCandidates) || maxCandidates < 1) throw Error('候选数量须为正整数。');
   let names;
   const single = entry !== undefined;
@@ -203,9 +310,14 @@ function prepareChainProbes({ rawYaml, entry, exit, candidates, maxCandidates = 
     if (!Array.isArray(candidates)) throw Error('候选中转须为节点名称列表。');
     names = [...new Set(candidates)];
   } else {
-    names = exits.map(p => p.name).filter(name => name !== exit);
+    names = local.map(p => p.name);
     const latency = n => delays.get(n) > 0 ? delays.get(n) : Infinity;
     names.sort((a, b) => latency(a) - latency(b));
+  }
+  if (!single) {
+    const allowed = new Set(local.filter(p => !p.residentialId && !isInformationNode(p.name) &&
+      (settings.exitProfileId || p.name !== exit)).map(p => p.name));
+    names = names.filter(name => allowed.has(name));
   }
   const nodes = [], pairs = [], takenNames = new Set();
   function append(node) {
@@ -218,14 +330,16 @@ function prepareChainProbes({ rawYaml, entry, exit, candidates, maxCandidates = 
     return copy ? append(copy) : name;
   }
   for (const name of names) {
-    if (!single && !graph.analyze({ entry: name, exit, optimizeMux }).ok) continue;
+    if (!single && !graph.analyze({ ...settings, entry: name, exit, optimizeMux }).ok) continue;
     const chain = graph.build({ ...settings, entry: name, exit, optimizeMux, takenNames });
     append(chain.proxyNode);
     pairs.push({ entry: name, entryProbe: baseline(name), chainName: chain.chainName, warnings: chain.warnings });
     if (pairs.length === maxCandidates) break;
   }
   if (!pairs.length) throw Error('没有可与此落地组成链路的中转节点。');
-  return { exit, pairs, nodes, directProbe: single ? baseline(exit) : null };
+  const directProbe = !single ? null : settings.exitProfileId
+    ? append(directProfileProxy(crossProfileExits, settings, [...graph.reservedNames, ...takenNames])) : baseline(exit);
+  return { exit, pairs, nodes, directProbe };
 }
 
 async function measureChainProbes(batch, measure, onResult = () => {}) {
@@ -260,5 +374,6 @@ async function measureChainProbes(batch, measure, onResult = () => {}) {
     bestOverheadMs: best?.overheadMs ?? null, results };
 }
 
-module.exports = { CHAIN_PROXY_BASE_NAME, DEFAULT_CHAIN, analyzeChain, buildChainedProxy, extractChainCatalog,
+module.exports = { CHAIN_PROXY_BASE_NAME, DEFAULT_CHAIN, chainSchema, analyzeChain, buildChainedProxy, extractChainCatalog,
+  scanProfileExits, profileExitMetadata, findProfileExit, requireProfileExit, directProfileProxy, MISSING_PROFILE_EXIT,
   createChainGraph, resolveResidential, defaultRouteTarget, uniqueName, prepareChainProbes, measureChainProbes };

@@ -48,12 +48,17 @@ final class ProfileConfig {
   }
 
   private static Yaml reader(DumperOptions output) {
+    return reader(output, false);
+  }
+
+  private static Yaml reader(DumperOptions output, boolean lexical) {
     LoaderOptions loader = loaderOptions();
     Resolver resolver =
         new Resolver() {
           @Override
           public Tag resolve(NodeId kind, String value, boolean implicit) {
             Tag tag = super.resolve(kind, value, implicit);
+            if (lexical && kind == NodeId.scalar && !Tag.MERGE.equals(tag)) return Tag.STR;
             if (Tag.BOOL.equals(tag)
                 && !"true".equalsIgnoreCase(value)
                 && !"false".equalsIgnoreCase(value)) return Tag.STR;
@@ -65,8 +70,61 @@ final class ProfileConfig {
     return new Yaml(new SafeConstructor(loader), new Representer(output), output, loader, resolver);
   }
 
+  static Map<String, Object> lexicalMapping(String text) {
+    if (text == null || text.length() > 8 * 1024 * 1024) throw new IllegalArgumentException("配置超过 8 MiB。");
+    return dict(reader(new DumperOptions(), true).load(text));
+  }
+
+  private static final class DirectConstructor extends SafeConstructor {
+    DirectConstructor(LoaderOptions loader) {
+      super(loader);
+    }
+
+    Object constructRoot(Node node) {
+      return constructDocument(node);
+    }
+  }
+
+  private static final class ParsedProfile {
+    final MappingNode root;
+    final Map<String, Object> conf;
+
+    ParsedProfile(MappingNode root, Map<String, Object> conf) {
+      this.root = root;
+      this.conf = conf;
+    }
+  }
+
+  private static ParsedProfile parseProfileOnce(String raw) {
+    // SafeConstructor flattens merge keys (<<) in-place on the AST; reuse the composed root
+    // only on the common anchor/merge-free path so &anchors/*aliases survive emitRuntime verbatim.
+    boolean hasAnchorsOrMerge = raw.indexOf('&') >= 0 || raw.indexOf("<<") >= 0;
+    LoaderOptions loader = loaderOptions();
+    DumperOptions opts = new DumperOptions();
+    Node node;
+    Object value;
+    try {
+      node = reader(opts, false).compose(new StringReader(raw));
+      if (!(node instanceof MappingNode)) throw new IllegalArgumentException("需要 YAML 键值配置。");
+      value = new DirectConstructor(loader).constructRoot(node);
+    } catch (org.yaml.snakeyaml.error.YAMLException malformed) {
+      throw new IllegalArgumentException("YAML 格式无效，请检查缩进和引号。");
+    }
+    if (!(value instanceof Map)) throw new IllegalArgumentException("需要 YAML 键值配置。");
+    Map<String, Object> m = dict(value);
+    if (list(m.get("proxies")).isEmpty() && dict(m.get("proxy-providers")).isEmpty())
+      throw new IllegalArgumentException(
+          "请选择含 proxies 或 proxy-providers 的 Clash / Mihomo YAML 配置。");
+    if (list(m.get("rules")).isEmpty()) supplyDefaultRoute(m);
+    return new ParsedProfile(hasAnchorsOrMerge ? null : (MappingNode) node, m);
+  }
+
   static Map<String, Object> mapping(String text) {
-    Object value = reader(new DumperOptions()).load(text);
+    Object value;
+    try { value = reader(new DumperOptions()).load(text); }
+    catch (org.yaml.snakeyaml.error.YAMLException malformed) {
+      throw new IllegalArgumentException("YAML 格式无效，请检查缩进和引号。");
+    }
     if (!(value instanceof Map)) throw new IllegalArgumentException("需要 YAML 键值配置。");
     return dict(value);
   }
@@ -185,14 +243,135 @@ final class ProfileConfig {
   private static final List<String> CLAUDE_DOMAINS = Arrays.asList("claude.ai", "api.anthropic.com", "anthropic.com");
   private static final String REJECT_QUIC = "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT";
   private static final String REJECT_UDP = "NETWORK,UDP,REJECT";
+  private static final Set<String> STUN_BLOCK_SET =
+      Collections.unmodifiableSet(new HashSet<>(ResidentialProxy.STUN_BLOCK_RULES));
   static final String MISSING_RESIDENTIAL = "__MISSING_RESIDENTIAL__:";
   static final String RESIDENTIAL_DELETED =
       "严格防串 IP 链路的住宅落地已被删除，为防止串回机房 IP 已阻断连接；请重选住宅落地或关闭防串 IP 严格模式。";
 
+  static final String PROFILE_EXIT_DELETED =
+      "跨配置落地已失效，来源配置或节点已删除、改名或依赖其他前置代理。请重选落地。";
+
+  // Catalog rows have no transport. Only a connection/validation lookup retains the selected
+  // mapping and its original SnakeYAML node, never the source's groups, rules or listeners.
+  static final class ProfileExit {
+    final String profileId, profileName, name, type;
+    final boolean residential;
+    final Map<String, Object> proxy;
+    final Node source;
+
+    ProfileExit(String id, String profileName, String name, String type, Map<String, Object> proxy, Node source) {
+      this.profileId = id;
+      this.profileName = profileName;
+      this.name = name;
+      this.type = type;
+      this.residential = ChainAdvisor.isResidential(name, type);
+      this.proxy = proxy;
+      this.source = source;
+    }
+
+    boolean matches(String id, String nodeName) {
+      return profileId.equals(id) && name.equals(nodeName);
+    }
+
+    boolean extractable() { return ResidentialProxy.PROTOCOLS.contains(type); }
+  }
+
+  static List<ProfileExit> profileExits(String id, String title, String raw) {
+    return scanExits(id, title, raw, null);
+  }
+
+  static ProfileExit resolveProfileExit(String id, String name, String raw) {
+    if (id.isEmpty() || name.isEmpty()) return null;
+    List<ProfileExit> found = scanExits(id, "", raw, name);
+    return found.size() == 1 ? found.get(0) : null;
+  }
+
+  // Inline payloads without overrides have self-contained names and transports.
+  // Never resolve a remote provider or silently discard a provider's dialer/rename.
+  private static Map<String, List<?>> staticProxyLists(Map<String, Object> config) {
+    Map<String, List<?>> groups = new LinkedHashMap<>();
+    groups.put(null, list(config.get("proxies")));
+    for (Map.Entry<String, Object> entry : dict(config.get("proxy-providers")).entrySet()) {
+      Map<String, Object> provider = dict(entry.getValue());
+      if ("inline".equals(provider.get("type")) && provider.get("override") == null)
+        groups.put(entry.getKey(), list(provider.get("payload")));
+    }
+    return groups;
+  }
+
+  static List<Object> staticProfileProxies(Map<String, Object> config) {
+    List<Object> proxies = new ArrayList<>();
+    for (List<?> group : staticProxyLists(config).values()) proxies.addAll(group);
+    return proxies;
+  }
+
+  private static Node transportSource(String raw, Map<String, Object> config, int index) {
+    Node doc = reader(new DumperOptions()).compose(new StringReader(raw));
+    for (Map.Entry<String, List<?>> group : staticProxyLists(config).entrySet()) {
+      if (index < group.getValue().size()) {
+        Node parent = doc;
+        if (group.getKey() != null) {
+          Node providers = originalValue(doc, "proxy-providers", Collections.newSetFromMap(new IdentityHashMap<>()));
+          parent = originalValue(providers, group.getKey(), Collections.newSetFromMap(new IdentityHashMap<>()));
+        }
+        Node seq = originalValue(parent, group.getKey() == null ? "proxies" : "payload",
+            Collections.newSetFromMap(new IdentityHashMap<>()));
+        return ((SequenceNode) seq).getValue().get(index);
+      }
+      index -= group.getValue().size();
+    }
+    throw new IllegalArgumentException(PROFILE_EXIT_DELETED);
+  }
+
+  private static List<ProfileExit> scanExits(String id, String title, String raw, String wanted) {
+    try {
+      Map<String, Object> config = lexicalMapping(raw);
+      List<?> proxies = staticProfileProxies(config);
+      Set<String> names = new HashSet<>(BUILTIN_POLICIES), duplicates = new HashSet<>();
+      names.add("GLOBAL");
+      addNames(names, list(config.get("proxy-groups")));
+      for (Object item : proxies) {
+        Object name = dict(item).get("name");
+        if (name instanceof String && !names.add((String) name)) duplicates.add((String) name);
+      }
+      List<ProfileExit> result = new ArrayList<>();
+      for (int i = 0; i < proxies.size(); i++) {
+        Map<String, Object> p = dict(proxies.get(i));
+        if (!(p.get("name") instanceof String) || !(p.get("type") instanceof String)) continue;
+        String name = (String) p.get("name"), type = (String) p.get("type");
+        if (wanted != null && !wanted.equals(name)) continue;
+        if (name.trim().isEmpty() || name.matches("(?s).*\\p{Cntrl}.*") || duplicates.contains(name)
+            || ChainAdvisor.isInformation(name) || (!CHAIN_PROXY_TYPES.contains(type) && !"https".equals(type))) continue;
+        if (!Arrays.asList("wireguard", "tailscale", "zerotier", "easytier", "openvpn").contains(type)) {
+          if (!(p.get("server") instanceof String) || ((String) p.get("server")).trim().isEmpty()) continue;
+          String port = String.valueOf(p.get("port"));
+          if (!p.containsKey("ports") && (!port.matches("[0-9]{1,5}") || Integer.parseInt(port) < 1
+              || Integer.parseInt(port) > 65535)) continue;
+        }
+        Object dialer = p.remove("dialer-proxy");
+        if (dialer != null && !"".equals(dialer) && !"DIRECT".equals(dialer)) continue;
+        Node source = null;
+        if (wanted != null) {
+          source = transportSource(raw, config, i);
+          if ("https".equals(type)) {
+            p.put("type", "http");
+            p.put("tls", true);
+          }
+        }
+        result.add(new ProfileExit(id, title, name, type, wanted == null ? null : p, source));
+      }
+      return result;
+    } catch (RuntimeException damaged) {
+      return Collections.emptyList();
+    }
+  }
+
   static final class ChainConfig {
     static final ChainConfig DEFAULT = new ChainConfig(false, "", "", "gemini", true, true, "gemini", "");
     final boolean enabled, optimizeMux, failover, strictNoFallback;
-    final String entry, exit, scope, aiPresets, customDomains;
+    final String entry, exit, scope, aiPresets, customDomains, exitProfileId, exitProxyName;
+    final ProfileExit selectedExit, geminiExit;
 
     ChainConfig(boolean enabled, String entry, String exit, String scope, boolean optimizeMux,
         boolean failover, String aiPresets, String customDomains) {
@@ -201,6 +380,17 @@ final class ProfileConfig {
 
     ChainConfig(boolean enabled, String entry, String exit, String scope, boolean optimizeMux,
         boolean failover, String aiPresets, String customDomains, boolean strictNoFallback) {
+      this(enabled, entry, exit, scope, optimizeMux, failover, aiPresets, customDomains, strictNoFallback,
+          "", "", null, null);
+    }
+
+    private ChainConfig(boolean enabled, String entry, String exit, String scope, boolean optimizeMux,
+        boolean failover, String aiPresets, String customDomains, boolean strictNoFallback,
+        String profileId, String proxyName, ProfileExit selectedExit, ProfileExit geminiExit) {
+      this.exitProfileId = profileId;
+      this.exitProxyName = proxyName;
+      this.selectedExit = selectedExit;
+      this.geminiExit = geminiExit;
       this.enabled = enabled;
       this.entry = entry;
       this.exit = exit;
@@ -211,6 +401,27 @@ final class ProfileConfig {
       this.customDomains = customDomains;
       this.strictNoFallback = strictNoFallback;
     }
+
+    ChainConfig withProfileExit(String profileId, String name) {
+      return new ChainConfig(enabled, entry, profileId.isEmpty() ? exit : name, scope, optimizeMux, failover,
+          aiPresets, customDomains, strictNoFallback, profileId, name, null, null);
+    }
+
+    boolean external() { return !exitProfileId.isEmpty(); }
+
+    boolean missingProfile() {
+      return external() && (selectedExit == null || selectedExit.source == null ||
+          !selectedExit.matches(exitProfileId, exitProxyName));
+    }
+
+    ChainConfig resolve(ProfileExit selected, ProfileExit gemini) {
+      boolean valid = !external() || (selected != null && selected.source != null &&
+          selected.matches(exitProfileId, exitProxyName));
+      return new ChainConfig(enabled && (valid || strictNoFallback), entry, exit, scope, optimizeMux, failover,
+          aiPresets, customDomains, strictNoFallback, exitProfileId, exitProxyName, valid ? selected : null, gemini);
+    }
+
+    String missingMessage() { return external() ? PROFILE_EXIT_DELETED : RESIDENTIAL_DELETED; }
 
     Set<String> presets() {
       Set<String> result = new HashSet<>();
@@ -236,14 +447,19 @@ final class ProfileConfig {
 
   static final class Rendered {
     final String yaml, globalChainTarget, chainNodeName, selectChainTarget, residentialExitId;
-    final Set<String> selectChainGroups;
+    final Set<String> selectChainGroups, excludedEntries;
+    final boolean isResidentialExit;
     final boolean residentialGuard, guardedGlobal;
     final String globalDefaultTarget, globalPreferredTarget;
+    final String effectiveMode, catchAllTarget;
 
     Rendered(String yaml, String globalChainTarget, String chainNodeName,
         String selectChainTarget, Set<String> selectChainGroups, String residentialExitId,
         boolean residentialGuard, boolean guardedGlobal,
-        String globalDefaultTarget, String globalPreferredTarget) {
+        String globalDefaultTarget, String globalPreferredTarget, Set<String> excludedEntries,
+        boolean isResidentialExit, String effectiveMode, String catchAllTarget) {
+      this.excludedEntries = Collections.unmodifiableSet(new LinkedHashSet<>(excludedEntries));
+      this.isResidentialExit = isResidentialExit;
       this.yaml = yaml;
       this.globalChainTarget = globalChainTarget;
       this.chainNodeName = chainNodeName;
@@ -254,6 +470,8 @@ final class ProfileConfig {
       this.guardedGlobal = guardedGlobal;
       this.globalDefaultTarget = globalDefaultTarget;
       this.globalPreferredTarget = globalPreferredTarget;
+      this.effectiveMode = effectiveMode;
+      this.catchAllTarget = catchAllTarget;
     }
   }
 
@@ -400,11 +618,22 @@ final class ProfileConfig {
       String systemEndpoint, boolean blockQuic, ChainConfig chain, String primary,
       boolean tcpConcurrent, boolean unifiedDelay, boolean liveConnections,
       List<ResidentialProxy.Node> residentialNodes, boolean residentialGuard) {
+    return renderProfile(raw, ipv6, override, customDns, apps, googleTarget, googleOwners, mode,
+        privacy, dnsTarget, nodeEndpoint, selected, systemEndpoint, blockQuic, chain, primary,
+        tcpConcurrent, unifiedDelay, liveConnections, residentialNodes, residentialGuard, null);
+  }
+
+  static Rendered renderProfile(String raw, boolean ipv6, boolean override, String customDns,
+      Map<String, String> apps, String googleTarget, Set<String> googleOwners, String mode,
+      boolean privacy, String dnsTarget, String nodeEndpoint, DohBootstrap.Endpoint selected,
+      String systemEndpoint, boolean blockQuic, ChainConfig chain, String primary,
+      boolean tcpConcurrent, boolean unifiedDelay, boolean liveConnections,
+      List<ResidentialProxy.Node> residentialNodes, boolean residentialGuard, BenchRoute bench) {
     if (privacy && selected == null) throw new IllegalArgumentException("隐私 DNS 尚未就绪");
     return renderProfile(raw, ipv6, override, customDns, apps, googleTarget, googleOwners, mode, privacy,
         dnsTarget, nodeEndpoint, selected == null ? Collections.emptyList()
             : DohBootstrap.runtimeUrls(selected), systemEndpoint, blockQuic, chain, primary,
-        tcpConcurrent, unifiedDelay, liveConnections, residentialNodes, residentialGuard);
+        tcpConcurrent, unifiedDelay, liveConnections, residentialNodes, residentialGuard, bench);
   }
 
   private static String render(String raw, boolean ipv6, boolean override, String customDns,
@@ -413,7 +642,7 @@ final class ProfileConfig {
       String systemEndpoint) {
     return renderProfile(raw, ipv6, override, customDns, apps, googleTarget, googleOwners, mode, privacy,
         dnsTarget, nodeEndpoint, encryptedEndpoints, systemEndpoint, true, ChainConfig.DEFAULT, "",
-        true, true, false, Collections.emptyList(), false).yaml;
+        true, true, false, Collections.emptyList(), false, null).yaml;
   }
 
   private static Rendered renderProfile(String raw, boolean ipv6, boolean override, String customDns,
@@ -421,32 +650,46 @@ final class ProfileConfig {
       boolean privacy, String dnsTarget, String nodeEndpoint, List<String> encryptedEndpoints,
       String systemEndpoint, boolean blockQuic, ChainConfig chain, String primary,
       boolean tcpConcurrent, boolean unifiedDelay, boolean liveConnections,
-      List<ResidentialProxy.Node> residentialNodes, boolean residentialGuard) {
+      List<ResidentialProxy.Node> residentialNodes, boolean residentialGuard, BenchRoute bench) {
     if (!Arrays.asList("auto", "global", "rule", "direct").contains(mode))
       throw new IllegalArgumentException("未知代理模式");
     boolean useRules = mode.equals("auto") || mode.equals("rule");
-    Map<String, Object> conf = profile(raw);
+    ParsedProfile parsed = parseProfileOnce(raw);
+    Map<String, Object> conf = parsed.conf;
     Map<String, String> residentialNames = new LinkedHashMap<>();
     List<Map<String, Object>> residentialProxies = buildResidentialProxies(conf, residentialNodes, residentialNames);
+    if (strictResidentialMissing(chain)) throw new IllegalArgumentException(chain.missingMessage());
+    boolean external = chain.enabled && chain.external() && !chain.missingProfile();
+    Set<String> excluded = new LinkedHashSet<>(residentialNames.values());
+    ProfileExit direct = useRules ? chain.geminiExit : null;
+    if (direct != null) {
+      if (direct.source == null || !direct.name.equals(googleTarget))
+        throw new IllegalArgumentException("Gemini 跨配置出口已失效，请重新选择。");
+      Set<String> taken = reservedNames(conf);
+      taken.addAll(excluded);
+      googleTarget = chainName("跨配置落地", taken);
+      excluded.add(googleTarget);
+      Map<String, Object> node = new LinkedHashMap<>(direct.proxy);
+      node.put("name", googleTarget);
+      residentialProxies = new ArrayList<>(residentialProxies);
+      residentialProxies.add(node);
+    }
     appendResidentialProxies(conf, residentialProxies);
-    excludeResidentialFromAutomaticGroups(conf, residentialNames.values());
+    excludeResidentialFromAutomaticGroups(conf, excluded);
     conf.put("tcp-concurrent", tcpConcurrent);
     conf.put("unified-delay", unifiedDelay);
     // Only elevate log-level to info when the user explicitly opted into live connection tracking
     // or the Google routing preset; default to warning so normal connections never spam Android logcat.
     boolean infoLogs = liveConnections || (useRules && !googleTarget.isEmpty());
     // Native connection and dial errors can contain the residential endpoint or its display name.
-    conf.put("log-level", residentialProxies.isEmpty() ? (infoLogs ? "info" : "warning") : "silent");
+    conf.put("log-level", !external && residentialProxies.isEmpty() ? (infoLogs ? "info" : "warning") : "silent");
     if (privacy
         && !dnsTarget.isEmpty()
         && (!targets(conf).contains(dnsTarget) || !dnsTargetAllowed(dnsTarget)))
       throw new IllegalArgumentException("隐私 DNS 出口已失效，请在网络设置中重新选择。");
-    boolean missingResidential = chain.exit.startsWith(MISSING_RESIDENTIAL);
-    if (strictResidentialMissing(chain))
-      throw new IllegalArgumentException(RESIDENTIAL_DELETED);
+    boolean missingResidential = chain.external() ? chain.missingProfile() : chain.exit.startsWith(MISSING_RESIDENTIAL);
     ChainRoute chainRoute = chain.enabled && !missingResidential
-        ? addChain(conf, chain, residentialNames.getOrDefault(chain.exit, chain.exit), primary,
-            new HashSet<>(residentialNames.values())) : null;
+        ? addChain(conf, chain, residentialNames.getOrDefault(chain.exit, chain.exit), primary, excluded) : null;
     boolean chainAll = useRules && chainRoute != null && "all".equals(chain.scope);
     Set<String> local = chainAll ? localPolicies(conf) : Collections.emptySet();
     boolean chainAi = useRules && chainRoute != null && "gemini".equals(chain.scope);
@@ -469,10 +712,10 @@ final class ProfileConfig {
     boolean defaultWeb = !Boolean.TRUE.equals(resolver.get("enable")) || list(resolver.get("nameserver")).isEmpty();
     boolean useNode = !privacy && !nodeEndpoint.isEmpty()
         && (!override || list(resolver.get("proxy-server-nameserver")).isEmpty());
-    boolean residentialBootstrap = !privacy && residentialProxies.stream().anyMatch(proxy -> {
-      String host = (String) proxy.get("server");
-      return host.indexOf(':') < 0 && !host.matches("[0-9.]+");
-    });
+    boolean residentialBootstrap = !privacy && (external || residentialProxies.stream().anyMatch(proxy -> {
+      Object server = proxy.get("server");
+      return server instanceof String && ((String) server).indexOf(':') < 0 && !((String) server).matches("[0-9.]+");
+    }));
     if (platform || useNode || residentialBootstrap) {
       if (!Boolean.TRUE.equals(resolver.get("enable"))) {
         // CMFA replaces the entire DNS section when enable is false. Materialize its Android
@@ -571,6 +814,7 @@ final class ProfileConfig {
         else rules.add(rule);
       }
       List<Object> remaining = new ArrayList<>();
+      boolean hasQuicReject = false;
       if (googleTarget.isEmpty() && chainHosts.isEmpty() && !chainAll) remaining.addAll(original);
       else {
         // A deny after MATCH/FINAL is unreachable. Hoisting it would introduce a new block.
@@ -579,11 +823,13 @@ final class ProfileConfig {
           String[] fields = String.valueOf(item).split(",", -1);
           String type = fields[0].trim().toUpperCase(Locale.ROOT);
           if (type.equals("MATCH")) reachable = false;
-          if (reachable && subscriptionReject(type, fields)) rules.add(item);
-          else remaining.add(item);
+          if (reachable && subscriptionReject(type, fields)) {
+            rules.add(item);
+            if (REJECT_QUIC.equals(item)) hasQuicReject = true;
+          } else remaining.add(item);
         }
       }
-      if (blockQuic && !rules.contains(REJECT_QUIC)) rules.add(REJECT_QUIC);
+      if (blockQuic && !hasQuicReject) rules.add(REJECT_QUIC);
       if (chainAi) addChainDomains(rules, chainHosts, chainRoute.target, rejectChainUdp);
       rules.addAll(forwardingApps);
       if (!googleTarget.isEmpty()) {
@@ -646,19 +892,26 @@ final class ProfileConfig {
       conf.put("rules", rules);
       conf.put("mode", "rule");
     } else if (guard || !appDenies.isEmpty()) {
-      List<Object> rules = new ArrayList<>(appDenies);
+      List<?> currentRules = list(conf.get("rules"));
+      List<Object> rules = new ArrayList<>(appDenies.size() + currentRules.size() + 3);
+      rules.addAll(appDenies);
       if (guard) rules.addAll(ResidentialProxy.STUN_BLOCK_RULES);
-      for (Object rule : list(conf.get("rules")))
-        if (!guard || !ResidentialProxy.STUN_BLOCK_RULES.contains(rule)) rules.add(rule);
+      for (Object rule : currentRules)
+        if (!guard || !STUN_BLOCK_SET.contains(rule)) rules.add(rule);
       conf.put("rules", rules);
     }
+    String renderedMode = String.valueOf(conf.getOrDefault("mode", "rule")).toLowerCase(Locale.ROOT);
+    String renderedCatchAll = catchAllTarget(conf);
+    if (bench != null) bench.attachToConfig(conf);
     String globalChain = globalAll ? chainRoute.target : "";
     String chainNode = chainRoute != null ? String.valueOf(chainRoute.proxy.getOrDefault("name", "")) : "";
     String selectChain = chainRoute != null && "select".equals(chain.scope) ? chainRoute.target : "";
     Set<String> selectGroups = selectChain.isEmpty() ? Collections.emptySet() : chainRoute.exposedGroups;
-    String exitId = chainRoute == null ? "" : residentialExitId(residentialNames, chain.exit);
-    return new Rendered(emitRuntime(conf, raw, chainRoute, residentialProxies), globalChain,
-        chainNode, selectChain, selectGroups, exitId, guard, guardedGlobal, globalDefault, globalPreferred);
+    String exitId = chainRoute == null || external ? "" : residentialExitId(residentialNames, chain.exit);
+    if (!chainNode.isEmpty()) excluded.add(chainNode);
+    return new Rendered(emitRuntime(conf, raw, parsed.root, chainRoute, residentialProxies, direct), globalChain,
+        chainNode, selectChain, selectGroups, exitId, guard, guardedGlobal, globalDefault, globalPreferred,
+        excluded, !exitId.isEmpty() || (external && chain.selectedExit.residential), renderedMode, renderedCatchAll);
   }
 
   private static void addChainDomains(List<Object> rules, Set<String> hosts, String target, boolean rejectUdp) {
@@ -817,7 +1070,8 @@ final class ProfileConfig {
   }
 
   static boolean strictResidentialMissing(ChainConfig chain) {
-    return chain.enabled && chain.strictNoFallback && chain.exit.startsWith(MISSING_RESIDENTIAL);
+    return chain.enabled && chain.strictNoFallback &&
+        (chain.external() ? chain.missingProfile() : chain.exit.startsWith(MISSING_RESIDENTIAL));
   }
 
   static String selectChainTarget(String raw, List<ResidentialProxy.Node> residentialNodes,
@@ -870,6 +1124,46 @@ final class ProfileConfig {
     List<String> exits = new ArrayList<>();
     for (String name : graph.proxyIndexes.keySet()) if (graph.eligible(name)) exits.add(name);
     return exits;
+  }
+
+  /** Single-pass inspection for chain setup UI (avoids 3x redundant YAML parsing). */
+  static final class ProfileInspection {
+    final Map<String, String> resIdToName;
+    final List<String> entryCandidates;
+    final List<String> exitCandidates;
+
+    ProfileInspection(Map<String, String> resIdToName, List<String> entryCandidates, List<String> exitCandidates) {
+      this.resIdToName = resIdToName;
+      this.entryCandidates = entryCandidates;
+      this.exitCandidates = exitCandidates;
+    }
+  }
+
+  static ProfileInspection inspectProfile(String raw, List<ResidentialProxy.Node> residentialNodes) {
+    Map<String, Object> config = profile(raw);
+    Set<String> seenEntries = new LinkedHashSet<>();
+    for (Object item : list(config.get("proxies"))) {
+      Map<String, Object> p = dict(item);
+      Object n = p.get("name"), t = p.get("type");
+      if (n instanceof String && !((String) n).isEmpty() && !((String) n).contains(",")
+          && !Arrays.asList("direct", "reject", "pass", "dns").contains(t)) {
+        seenEntries.add((String) n);
+      }
+    }
+    for (Object item : list(config.get("proxy-groups"))) {
+      Map<String, Object> g = dict(item);
+      Object n = g.get("name");
+      if (n instanceof String && !((String) n).isEmpty() && !((String) n).contains(",")
+          && !"GLOBAL".equals(n) && !Boolean.TRUE.equals(g.get("hidden"))) {
+        seenEntries.add((String) n);
+      }
+    }
+    Map<String, String> resIdToName = new LinkedHashMap<>();
+    appendResidentialProxies(config, buildResidentialProxies(config, residentialNodes, resIdToName));
+    ChainGraph graph = new ChainGraph(config);
+    List<String> exits = new ArrayList<>();
+    for (String name : graph.proxyIndexes.keySet()) if (graph.eligible(name)) exits.add(name);
+    return new ProfileInspection(resIdToName, new ArrayList<>(seenEntries), exits);
   }
 
   private static boolean includesProxies(Map<String, Object> group) {
@@ -1037,14 +1331,16 @@ final class ProfileConfig {
   private static final class ChainRoute {
     final String target;
     final int exitIndex;
+    final ProfileExit external;
     final Map<String, Object> proxy;
     final boolean supportsUdp;
     final Set<String> exposedGroups;
 
-    ChainRoute(String target, int exitIndex, Map<String, Object> proxy, boolean supportsUdp,
+    ChainRoute(String target, int exitIndex, ProfileExit external, Map<String, Object> proxy, boolean supportsUdp,
         Set<String> exposedGroups) {
       this.target = target;
       this.exitIndex = exitIndex;
+      this.external = external;
       this.proxy = proxy;
       this.supportsUdp = supportsUdp;
       this.exposedGroups = exposedGroups;
@@ -1063,18 +1359,20 @@ final class ProfileConfig {
       throw new IllegalArgumentException("无效的链式代理范围。");
     ChainGraph graph = new ChainGraph(conf, residentialNames);
     if (!graph.eligible(chain.entry)) throw new IllegalArgumentException("请选择有效的中转节点或策略组。");
-    if (chain.strictNoFallback && !graph.nodes.containsKey(exit)
+    boolean external = chain.external();
+    if (chain.missingProfile()) throw new IllegalArgumentException(PROFILE_EXIT_DELETED);
+    if (!external && chain.strictNoFallback && !graph.nodes.containsKey(exit)
         && chain.exit.matches("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"))
       throw new IllegalArgumentException(RESIDENTIAL_DELETED);
-    if (!graph.eligible(exit) || graph.groups.contains(exit))
+    if (!external && (!graph.eligible(exit) || graph.groups.contains(exit)))
       throw new IllegalArgumentException("落地必须是具体的代理节点。");
-    Set<String> exitPath = graph.walk(exit, "");
-    Set<String> upstream = graph.walk(chain.entry, exit);
+    Set<String> exitPath = external ? Collections.emptySet() : graph.walk(exit, "");
+    Set<String> upstream = graph.walk(chain.entry, external ? "" : exit);
     if (!graph.hasUpstream(upstream)) throw new IllegalArgumentException("中转策略组没有可用的代理节点。");
 
     Set<String> taken = reservedNames(conf);
     String name = chainName("链式落地", taken), target = name;
-    Map<String, Object> proxy = new LinkedHashMap<>(graph.nodes.get(exit));
+    Map<String, Object> proxy = new LinkedHashMap<>(external ? chain.selectedExit.proxy : graph.nodes.get(exit));
     proxy.put("name", name);
     proxy.put("dialer-proxy", chain.entry);
     if (chain.optimizeMux) proxy.remove("smux");
@@ -1086,7 +1384,7 @@ final class ProfileConfig {
     Set<String> cannotExpose = new HashSet<>(upstream);
     Map<String, Object> fallback = null;
     if (chain.failover && !chain.strictNoFallback) {
-      String backup = exit;
+      String backup = external ? chain.entry : exit;
       Set<String> backupPath = exitPath;
       for (String candidate : Arrays.asList(primary, catchAllTarget(conf))) {
         if (!graph.groups.contains(candidate) || !graph.eligible(candidate)) continue;
@@ -1158,7 +1456,7 @@ final class ProfileConfig {
     if ("select".equals(chain.scope) && groups.stream().noneMatch(group -> "GLOBAL".equals(dict(group).get("name"))))
       exposedGroups.add("GLOBAL");
     conf.put("proxy-groups", groups);
-    return new ChainRoute(target, graph.proxyIndexes.get(exit), proxy,
+    return new ChainRoute(target, external ? -1 : graph.proxyIndexes.get(exit), chain.selectedExit, proxy,
         proxySupportsUdp(proxy) && graph.supportsUdp(upstream), exposedGroups);
   }
 
@@ -1175,31 +1473,72 @@ final class ProfileConfig {
    * styles, tags and alias relationships through both stages of runtime configuration.
    */
   static String emitRuntime(Map<String, Object> config, String raw) {
-    return emitRuntime(config, raw, null, Collections.emptyList());
+    return emitRuntime(config, raw, null, null, Collections.emptyList(), null);
   }
 
-  private static String emitRuntime(Map<String, Object> config, String raw, ChainRoute chain,
-      List<Map<String, Object>> residentialProxies) {
+  private static boolean isSafePlainRule(String s) {
+    int len = s.length();
+    if (len < 3) return false;
+    char c0 = s.charAt(0);
+    if (c0 < 'A' || c0 > 'Z') return false;
+    boolean sawComma = false;
+    for (int i = 1; i < len; i++) {
+      char c = s.charAt(i);
+      if (c == ',') {
+        sawComma = true;
+      } else if (!((c >= 'A' && c <= 'Z')
+          || (c >= 'a' && c <= 'z')
+          || (c >= '0' && c <= '9')
+          || c == '.'
+          || c == '_'
+          || c == '-'
+          || c == '('
+          || c == ')'
+          || c == '/'
+          || c == '+'
+          || c == '*'
+          || (c >= '\u4e00' && c <= '\u9fff'))) {
+        return false;
+      }
+    }
+    return sawComma;
+  }
+
+  private static String emitRuntime(Map<String, Object> config, String raw, MappingNode preComposed,
+      ChainRoute chain, List<Map<String, Object>> residentialProxies, ProfileExit direct) {
     DumperOptions opts = new DumperOptions();
     opts.setSplitLines(false);
     opts.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
     LoaderOptions loader = loaderOptions();
     Yaml yaml = new Yaml(new SafeConstructor(loader), new Representer(opts), opts, loader);
-    MappingNode original = (MappingNode) reader(opts).compose(new StringReader(raw));
-    MappingNode target = (MappingNode) yaml.represent(config);
+    MappingNode original = preComposed != null
+        ? preComposed : (MappingNode) reader(opts).compose(new StringReader(raw));
+    // Serialize large rule arrays directly instead of allocating thousands of SnakeYAML AST nodes.
+    List<?> fastRules = config.get("rules") instanceof List ? (List<?>) config.get("rules") : null;
+    Map<String, Object> toRepresent = config;
+    if (fastRules != null) {
+      toRepresent = new LinkedHashMap<>(config);
+      toRepresent.remove("rules");
+    }
+    MappingNode target = (MappingNode) yaml.represent(toRepresent);
     ListIterator<NodeTuple> fields = target.getValue().listIterator();
     while (fields.hasNext()) {
       NodeTuple field = fields.next();
       String key = ((ScalarNode) field.getKeyNode()).getValue();
       if (!key.equals("proxies") && !key.equals("proxy-providers")) continue;
       Node value = originalValue(original, key, Collections.newSetFromMap(new IdentityHashMap<>()));
-      if (key.equals("proxies") && value instanceof SequenceNode
-          && (chain != null || !residentialProxies.isEmpty())) {
-        SequenceNode sequence = (SequenceNode) value;
+      if (key.equals("proxies") && (chain != null || !residentialProxies.isEmpty())) {
+        SequenceNode sequence = value instanceof SequenceNode ? (SequenceNode) value
+            : new SequenceNode(Tag.SEQ, Collections.emptyList(), DumperOptions.FlowStyle.BLOCK);
         List<Node> nodes = new ArrayList<>(sequence.getValue());
-        for (Map<String, Object> proxy : residentialProxies) nodes.add(yaml.represent(proxy));
+        for (int i = 0; i < residentialProxies.size(); i++) {
+          Map<String, Object> proxy = residentialProxies.get(i);
+          nodes.add(direct != null && i == residentialProxies.size() - 1
+              ? copyChainProxy(yaml, direct.source, proxy) : yaml.represent(proxy));
+        }
         if (chain != null) {
-          nodes.add(chain.exitIndex < sequence.getValue().size()
+          if (chain.external != null) nodes.add(copyChainProxy(yaml, chain.external.source, chain.proxy));
+          else nodes.add(chain.exitIndex < sequence.getValue().size()
               ? copyChainProxy(yaml, sequence.getValue().get(chain.exitIndex), chain.proxy)
               : yaml.represent(chain.proxy));
         }
@@ -1207,18 +1546,42 @@ final class ProfileConfig {
       }
       if (value != null) fields.set(new NodeTuple(field.getKeyNode(), value));
     }
-    StringWriter out = new StringWriter();
+    int estCapacity = 4096 + (fastRules != null ? fastRules.size() * 44 : 0);
+    StringWriter out = new StringWriter(estCapacity);
     yaml.serialize(target, out);
+    if (fastRules != null) {
+      StringBuffer buf = out.getBuffer();
+      if (buf.length() > 0 && buf.charAt(buf.length() - 1) != '\n') buf.append('\n');
+      if (fastRules.isEmpty()) {
+        buf.append("rules: []\n");
+      } else {
+        buf.append("rules:\n");
+        for (Object item : fastRules) {
+          if (item instanceof String && isSafePlainRule((String) item)) {
+            buf.append("- ").append((String) item).append('\n');
+          } else {
+            buf.append(yaml.dump(Collections.singletonList(item)));
+          }
+        }
+      }
+    }
     return out.toString();
   }
+
+  private static final Set<String> TEXT_CREDENTIALS = new HashSet<>(Arrays.asList(
+      "username", "password", "uuid", "auth", "auth-str", "token", "psk", "private-key", "public-key"));
 
   private static Node copyChainProxy(Yaml yaml, Node source, Map<String, Object> proxy) {
     List<NodeTuple> fields = new ArrayList<>();
     Map<Node, Node> copies = new IdentityHashMap<>();
     for (Map.Entry<String, Object> field : proxy.entrySet()) {
       String key = field.getKey();
-      Node value = "name".equals(key) || "dialer-proxy".equals(key) ? null
+      Node value = "name".equals(key) || "dialer-proxy".equals(key) || "type".equals(key)
+          || ("tls".equals(key) && Boolean.TRUE.equals(field.getValue())) ? null
           : originalValue(source, key, Collections.newSetFromMap(new IdentityHashMap<>()));
+      // Plain credentials such as True and null must survive a second YAML reader as text.
+      if (value instanceof ScalarNode && TEXT_CREDENTIALS.contains(key) && !Tag.STR.equals(value.getTag()))
+        value = yaml.represent(((ScalarNode) value).getValue());
       fields.add(new NodeTuple(yaml.represent(key), value == null ? yaml.represent(field.getValue())
           : copyYamlNode(value, copies)));
     }

@@ -272,7 +272,8 @@ test('chain IPC keeps a running GLOBAL selection and opens one private controlle
   const hostProcess = { platform: process.platform, on() {} };
   const replacements = {
     electron: { app, BrowserWindow: Window, ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
-      dialog: { showErrorBox: (_title, error) => ready.reject(Error(error)) } },
+      dialog: { showErrorBox: (_title, error) => ready.reject(Error(error)),
+        showOpenDialog: async () => ({ filePaths: [path.join(dir, 'home.yml')] }) } },
     '../src/system/winProxy': { recoverStaleProxy() {}, restoreSystemProxy() {}, applySystemProxy: () => true, checkElevated: () => false },
     '../src/system/tray': { createTray: () => ({ update() {} }) },
     '../src/system/coreRunner': { ...load('../src/system/coreRunner'), createCoreRunner(opts) {
@@ -411,7 +412,53 @@ test('chain IPC keeps a running GLOBAL selection and opens one private controlle
       assert.equal(ordinary.isResidentialExit, false);
       assert.equal(ordinary.strictNoFallback, false);
       await api.disconnect();
-      await api.setChainConfig({ enabled: true });
+
+      // Live cross-profile path, including two obsolete selections that used to kill strict startup.
+      const originalYaml = store.readRawProfile(activeId);
+      store.importYaml({ existingId: activeId, text: originalYaml +
+        'proxy-groups: [{name: ChatGPT, type: select, proxies: [Entry A, Entry B]}]\n' });
+      const sourceId = store.importYaml({ name: 'Fixture residential', text: yaml.dump({ proxies: [
+        { name: 'Home', type: 'http', server: '127.0.0.1', port: exitPort },
+        { name: 'unused', type: 'socks5', server: 'unused.invalid', port: 1080, username: 'private-user', password: 'private-token' },
+      ] }) }).activeId;
+      store.setSelection(activeId, 'GLOBAL', '链式代理');
+      store.setSelection(activeId, 'ChatGPT', '旧节点名');
+      await api.setActiveProfile(activeId);
+      await api.updateSettings({ mode: 'rule' });
+      const foreign = { exitProfileId: sourceId, exitProxyName: 'Home' };
+      const saved = await api.setChainConfig({ ...foreign, entry: 'Entry A', enabled: true, strictNoFallback: true });
+      assert.doesNotMatch(JSON.stringify(saved), /unused\.invalid|private-user|private-token/);
+      const privateItem = saved.profiles[0].chainCatalog.exits.find(e => e.exitProfileId === sourceId);
+      assert.equal(privateItem.name, 'Home');
+      assert.equal(privateItem.profileName, 'Fixture residential');
+      assert.equal(privateItem.isResidential, true);
+      assert.equal((await api.connect()).state, 'running');
+      const probe = await api.testChain({ ...foreign, entry: 'Entry A', exit: 'Home' });
+      assert.ok(probe.ok && probe.exitDirectMs > 0);
+      const ranking = await api.optimizeChainEntry({ ...foreign, exit: 'Home', maxCandidates: 2 });
+      assert.deepEqual(ranking.results.map(row => row.entry).sort(), ['Entry A', 'Entry B']);
+      allowDirectExit = false;
+      const crossCheck = await api.checkResidentialExit();
+      assert.ok(crossCheck.ok && crossCheck.isResidentialExit && crossCheck.strictNoFallback);
+      const extracted = await api.extractResidential(sourceId);
+      assert.equal(extracted.added.length, 1);
+      assert.doesNotMatch(JSON.stringify(extracted), /unused\.invalid|private-user|private-token/);
+      assert.equal((await api.extractResidential(sourceId)).added.length, 0);
+      fs.writeFileSync(path.join(dir, 'home.yml'), store.readRawProfile(sourceId));
+      const fileImport = await api.importResidentialYaml();
+      assert.equal(fileImport.added.length, 0);
+      assert.doesNotMatch(JSON.stringify(fileImport), /unused\.invalid|private-user|private-token/);
+      fs.writeFileSync(path.join(dir, 'home.yml'), 'proxies: [{password: bad-private-token');
+      await assert.rejects(api.importResidentialYaml(), error => !error.message.includes('bad-private-token'));
+      await api.deleteResidentialNode(extracted.added[0].id);
+      await api.deleteProfile(sourceId);
+      await assert.rejects(api.connect(), /跨配置落地已失效/);
+      assert.equal((await api.getBootstrap()).status.state, 'error');
+      await api.disconnect();
+      store.importYaml({ existingId: activeId, text: originalYaml });
+      store.setSelection(activeId, 'GLOBAL', 'Exit');
+      await api.updateSettings({ mode: 'global' });
+      await api.setChainConfig({ exit: 'Home', enabled: true });
       await api.connect();
     } finally { tlsFixture.mock.restore(); }
   } finally { await api.disconnect(); }

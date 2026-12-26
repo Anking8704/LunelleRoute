@@ -49,20 +49,35 @@ final class Store {
     }
   }
 
+  private static final Set<String> LEGACY_HASHES =
+      Collections.unmodifiableSet(
+          new HashSet<>(
+              Arrays.asList(
+                  "ce083a720ecbc5879e5adfddb3b5f2b65d8bc7fe66b32b2273d0b601cbcb0c2f",
+                  "e6c0ebccfec2091483ed44e7356f0fadc925dd415cb945288f1862af5e9a8be1",
+                  "652b8f6085c11f4fd67489b3576a5ee51fa2eb56f9c04675672539f2d48c4c44")));
+  private static final char[] HEX_DIGITS = "0123456789abcdef".toCharArray();
+  private static final ThreadLocal<java.security.MessageDigest> SHA256 =
+      ThreadLocal.withInitial(
+          () -> {
+            try {
+              return java.security.MessageDigest.getInstance("SHA-256");
+            } catch (java.security.NoSuchAlgorithmException impossible) {
+              throw new AssertionError(impossible);
+            }
+          });
+
   static boolean legacyNote(String note) {
-    try {
-      byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
-          .digest(note.getBytes(StandardCharsets.UTF_8));
-      StringBuilder hex = new StringBuilder(64);
-      for (byte b : digest) hex.append(Integer.toHexString(0x100 | (b & 255)).substring(1));
-      return Arrays.asList(
-          "ce083a720ecbc5879e5adfddb3b5f2b65d8bc7fe66b32b2273d0b601cbcb0c2f",
-          "e6c0ebccfec2091483ed44e7356f0fadc925dd415cb945288f1862af5e9a8be1",
-          "652b8f6085c11f4fd67489b3576a5ee51fa2eb56f9c04675672539f2d48c4c44")
-          .contains(hex.toString());
-    } catch (java.security.NoSuchAlgorithmException impossible) {
-      throw new AssertionError(impossible);
+    java.security.MessageDigest md = SHA256.get();
+    md.reset();
+    byte[] digest = md.digest(note.getBytes(StandardCharsets.UTF_8));
+    char[] hex = new char[64];
+    for (int i = 0; i < digest.length; i++) {
+      int v = digest[i] & 0xff;
+      hex[i * 2] = HEX_DIGITS[v >>> 4];
+      hex[i * 2 + 1] = HEX_DIGITS[v & 0x0f];
     }
+    return LEGACY_HASHES.contains(new String(hex));
   }
 
   int themeMode() {
@@ -208,7 +223,7 @@ final class Store {
         names.add(node.name.trim());
         ids.add(node.id);
       }
-      for (ResidentialProxy.Node node : incoming) {
+      for (ResidentialProxy.Node node : ResidentialProxy.uniqueNodes(incoming, nodes)) {
         if (nodes.size() == MAX_RESIDENTIAL_NODES) break;
         if (node == null) continue;
         String base = node.name.trim(), name = base;
@@ -248,11 +263,16 @@ final class Store {
     Map<String, ?> settings = prefs.getAll();
     for (Map.Entry<String, ?> setting : settings.entrySet()) {
       String key = setting.getKey();
+      if (key.startsWith("gemini.") && id.equals(setting.getValue())) {
+        String sourceKey = "geminiSource." + key.substring("gemini.".length());
+        if ("home".equals(settings.get(sourceKey))) edit.remove(key).remove(sourceKey);
+      }
       if (!key.startsWith("chain.") || !key.endsWith(".exit") || !(setting.getValue() instanceof String))
         continue;
       String exit = (String) setting.getValue();
       if (exit.isEmpty()) continue;
       String prefix = key.substring(0, key.length() - "exit".length());
+      if (!chainText(settings, prefix + "exitProfileId", "").isEmpty()) continue;
       String profileId = prefix.substring("chain.".length(), prefix.length() - 1);
       String identity = exit;
       if (previous.stream().noneMatch(node -> node.id.equals(exit))) {
@@ -273,6 +293,10 @@ final class Store {
       }
     }
     edit.apply();
+    purgeStoppedConfigs(clashDir, activeConfig);
+  }
+
+  private static void purgeStoppedConfigs(File clashDir, File activeConfig) {
     File[] profiles = clashDir.listFiles(File::isDirectory);
     if (profiles == null) return;
     for (File profile : profiles) {
@@ -300,6 +324,106 @@ final class Store {
     prefs.edit().putBoolean("residentialGuard", on).apply();
   }
 
+  // Non-credential display metadata caches keyed by file length/mtime (never stores raw YAML or credentials).
+  private final Map<String, String> catalogEntryStamps = new HashMap<>();
+  private final Map<String, List<ProfileConfig.ProfileExit>> catalogEntryItems = new HashMap<>();
+  private String lastExitDisplayKey = "";
+  private String lastExitDisplayVal = "";
+
+  private String fileStamp(String id) {
+    try {
+      File f = new File(dir(id), "import.yaml");
+      return f.exists() ? prefs.getLong("profileRevision", 0) + "|" + f.length() + "|" + f.lastModified() : "";
+    } catch (IllegalArgumentException invalid) {
+      return "";
+    }
+  }
+
+  synchronized String resolveExitDisplayNameCached(
+      String id, List<ResidentialProxy.Node> nodes, String savedExit) {
+    if (id == null || id.isEmpty() || savedExit == null || savedExit.isEmpty()) return "";
+    if (nodes == null || nodes.isEmpty()) return savedExit;
+    StringBuilder key = new StringBuilder(96);
+    key.append(id).append('#').append(fileStamp(id)).append('#').append(savedExit).append('#');
+    for (ResidentialProxy.Node n : nodes) key.append(n.id).append('=').append(n.name).append(';');
+    String k = key.toString();
+    if (k.equals(lastExitDisplayKey)) return lastExitDisplayVal;
+    String resolved;
+    try {
+      resolved = ProfileConfig.resolveExitDisplayName(raw(id), nodes, savedExit);
+    } catch (Exception ignored) {
+      resolved = savedExit;
+    }
+    lastExitDisplayKey = k;
+    lastExitDisplayVal = resolved;
+    return resolved;
+  }
+
+  synchronized List<ProfileConfig.ProfileExit> catalog() {
+    Map<String, String> profiles = byPrefix("name.");
+    catalogEntryStamps.keySet().retainAll(profiles.keySet());
+    catalogEntryItems.keySet().retainAll(profiles.keySet());
+    List<ProfileConfig.ProfileExit> result = new ArrayList<>();
+    for (Map.Entry<String, String> p : profiles.entrySet()) {
+      String id = p.getKey(), name = p.getValue();
+      String stamp = fileStamp(id) + "|" + name;
+      List<ProfileConfig.ProfileExit> cached =
+          stamp.equals(catalogEntryStamps.get(id)) ? catalogEntryItems.get(id) : null;
+      if (cached == null) {
+        try {
+          cached = ProfileConfig.profileExits(id, name, raw(id));
+          catalogEntryStamps.put(id, stamp);
+          catalogEntryItems.put(id, cached);
+        } catch (IOException | RuntimeException damaged) {
+          catalogEntryStamps.remove(id);
+          catalogEntryItems.remove(id);
+          continue;
+        }
+      }
+      result.addAll(cached);
+    }
+    result.sort(Comparator.comparing(e -> !e.residential));
+    return result;
+  }
+
+  static List<ProfileConfig.ProfileExit> catalog(Map<String, String> profiles, ProfileSource source) {
+    List<ProfileConfig.ProfileExit> result = new ArrayList<>();
+    for (Map.Entry<String, String> p : profiles.entrySet()) {
+      try {
+        result.addAll(ProfileConfig.profileExits(p.getKey(), p.getValue(), source.read(p.getKey())));
+      } catch (IOException | RuntimeException damaged) {
+        // Other saved profiles are independent.
+      }
+    }
+    result.sort(Comparator.comparing(e -> !e.residential));
+    return result;
+  }
+
+  ProfileConfig.ProfileExit resolveExit(String activeId, String sourceId, String node) {
+    if (sourceId.isEmpty() || sourceId.equals(activeId) || !prefs.contains("name." + sourceId)) return null;
+    try { return ProfileConfig.resolveProfileExit(sourceId, node, raw(sourceId)); }
+    catch (IOException | RuntimeException missing) { return null; }
+  }
+
+  String geminiTarget(String id, String raw, List<ResidentialProxy.Node> nodes) {
+    String saved = prefs.getString("gemini." + id, "");
+    if (!"home".equals(prefs.getString("geminiSource." + id, ""))) return saved;
+    String resolved = ProfileConfig.residentialIdToName(raw, nodes).get(saved);
+    if (resolved == null) throw new IllegalArgumentException("Gemini 住宅出口已失效，请重新选择。");
+    return resolved;
+  }
+
+  ProfileConfig.ChainConfig resolveChain(String id, ProfileConfig.ChainConfig cfg, boolean includeGemini) {
+    ProfileConfig.ProfileExit selected = cfg.enabled ? resolveExit(id, cfg.exitProfileId, cfg.exitProxyName) : null;
+    ProfileConfig.ProfileExit gemini = null;
+    String source = prefs.getString("geminiSource." + id, "");
+    if (includeGemini && !source.isEmpty() && !"home".equals(source)) {
+      gemini = resolveExit(id, source, prefs.getString("gemini." + id, ""));
+      if (gemini == null) throw new IllegalArgumentException("Gemini 跨配置出口已失效，请重新选择。");
+    }
+    return cfg.resolve(selected, gemini);
+  }
+
   ProfileConfig.ChainConfig chainConfig(String id) {
     return readChainConfig(prefs.getAll(), id);
   }
@@ -316,7 +440,9 @@ final class Store {
         chainFlag(settings, prefix + "failover", defaults.failover),
         chainText(settings, prefix + "aiPresets", defaults.aiPresets),
         chainText(settings, prefix + "customDomains", defaults.customDomains),
-        chainFlag(settings, prefix + "strictNoFallback", defaults.strictNoFallback));
+        chainFlag(settings, prefix + "strictNoFallback", defaults.strictNoFallback))
+        .withProfileExit(chainText(settings, prefix + "exitProfileId", ""),
+            chainText(settings, prefix + "exitProxyName", ""));
   }
 
   private static boolean chainFlag(Map<String, ?> settings, String key, boolean fallback) {
@@ -337,7 +463,9 @@ final class Store {
     synchronized (prefs) {
       String exit = chain.exit;
       List<ResidentialProxy.Node> nodes = residentialNodes();
-      if (!exit.isEmpty() && !nodes.isEmpty()) {
+      if (chain.enabled && chain.external() && resolveExit(id, chain.exitProfileId, chain.exitProxyName) == null)
+        throw new IllegalArgumentException(ProfileConfig.PROFILE_EXIT_DELETED);
+      if (!chain.external() && !exit.isEmpty() && !nodes.isEmpty()) {
         try { exit = residentialExitId(raw(id), nodes, exit); }
         catch (IOException | RuntimeException unreadable) {
           // The stored identity remains usable when the subscription is repaired.
@@ -347,6 +475,8 @@ final class Store {
           .putBoolean(prefix + "enabled", chain.enabled)
           .putString(prefix + "entry", chain.entry)
           .putString(prefix + "exit", exit)
+          .putString(prefix + "exitProfileId", chain.exitProfileId)
+          .putString(prefix + "exitProxyName", chain.exitProxyName)
           .putString(prefix + "scope", chain.scope)
           .putBoolean(prefix + "optimizeMux", chain.optimizeMux)
           .putBoolean(prefix + "failover", chain.failover)
@@ -417,9 +547,36 @@ final class Store {
       write(new File(f, "import.yaml"), text);
       SharedPreferences.Editor edit = prefs.edit();
       if (existing == null) edit.putString("active", id);
-      edit.putString("name." + id, title).putString("url." + id, url).apply();
+      if (existing != null) updateSources(prefs.getAll(), edit, id, text);
+      edit.putLong("profileRevision", prefs.getLong("profileRevision", 0) + 1)
+          .putString("name." + id, title).putString("url." + id, url).apply();
     }
+    if (existing != null) notifySourceChanged(id);
     return id;
+  }
+
+  static void updateSources(Map<String, ?> settings, SharedPreferences.Editor edit, String id, String text) {
+    Set<String> present = new HashSet<>();
+    if (text != null) {
+      for (ProfileConfig.ProfileExit exit : ProfileConfig.profileExits(id, "", text)) present.add(exit.name);
+    }
+    for (Map.Entry<String, ?> e : settings.entrySet()) {
+      if (!id.equals(e.getValue())) continue;
+      String key = e.getKey();
+      if (key.startsWith("chain.") && key.endsWith(".exitProfileId")) {
+        String prefix = key.substring(0, key.length() - "exitProfileId".length());
+        if (!present.contains(settings.get(prefix + "exitProxyName")) &&
+            !chainFlag(settings, prefix + "strictNoFallback", false)) edit.putBoolean(prefix + "enabled", false);
+      } else if (key.startsWith("geminiSource.")) {
+        String target = "gemini." + key.substring("geminiSource.".length());
+        if (!present.contains(settings.get(target))) edit.remove(key).remove(target);
+      }
+    }
+  }
+
+  private static void notifySourceChanged(String id) {
+    java.util.function.Consumer<String> changed = RouteService.onProfileChanged;
+    if (changed != null) changed.accept(id);
   }
 
   private void preserveResidentialSelections(String id, SharedPreferences.Editor edit) {
@@ -428,7 +585,7 @@ final class Store {
     List<ResidentialProxy.Node> residential = residentialNodes();
     try {
       String previous = raw(id);
-      if (!residential.isEmpty()) {
+      if (!chain.external() && !residential.isEmpty()) {
         String identity = residentialExitId(previous, residential, chain.exit);
         if (!identity.equals(chain.exit)) edit.putString("chain." + id + ".exit", identity);
       }
@@ -448,6 +605,13 @@ final class Store {
   }
 
   void deleteProfile(String id) throws IOException {
+    synchronized (prefs) {
+      removeProfile(id);
+    }
+    notifySourceChanged(id);
+  }
+
+  private void removeProfile(String id) throws IOException {
     File directory = dir(id);
     AtomicFile source = new AtomicFile(new File(directory, "import.yaml"));
     source.delete();
@@ -455,7 +619,10 @@ final class Store {
     // Leave any unrelated files in the directory alone.
     directory.delete();
     SharedPreferences.Editor edit = prefs.edit();
-    for (String key : Arrays.asList("name.", "url.", "mode.", "gemini.", "dnsTarget.", "quota.",
+    updateSources(prefs.getAll(), edit, id, null);
+    purgeStoppedConfigs(new File(context.getFilesDir(), "clash"), RouteService.currentRuntimeConfig);
+    edit.putLong("profileRevision", prefs.getLong("profileRevision", 0) + 1);
+    for (String key : Arrays.asList("name.", "url.", "mode.", "gemini.", "geminiSource.", "dnsTarget.", "quota.",
         "quotaTime.", "primary.", "test.node.", "chainSelectionTarget.")) edit.remove(key + id);
     for (String key : prefs.getAll().keySet())
       if (key.startsWith("policy." + id + ".") || key.startsWith("node." + id + ".")
@@ -511,7 +678,19 @@ final class Store {
     }
   }
 
+  private static volatile List<App> cachedApps;
+  private static volatile long cachedAppsAtMs;
+  private static final long APPS_CACHE_TTL_MS = 60_000L;
+
+  static void invalidateAppsCache() {
+    cachedApps = null;
+    cachedAppsAtMs = 0L;
+  }
+
   List<App> apps() {
+    List<App> snap = cachedApps;
+    long now = android.os.SystemClock.elapsedRealtime();
+    if (snap != null && now - cachedAppsAtMs < APPS_CACHE_TTL_MS) return snap;
     PackageManager pm = context.getPackageManager();
     List<ApplicationInfo> installed = pm.getInstalledApplications(0);
     Map<Integer, String> first = new HashMap<>();
@@ -519,10 +698,13 @@ final class Store {
       String prev = first.get(a.uid);
       if (prev == null || a.packageName.compareTo(prev) < 0) first.put(a.uid, a.packageName);
     }
-    List<App> apps = new ArrayList<>();
+    List<App> apps = new ArrayList<>(installed.size());
     for (ApplicationInfo a : installed)
       apps.add(new App(a.loadLabel(pm).toString(), a.packageName, first.get(a.uid), a.uid));
     apps.sort(Comparator.comparing(a -> a.label, String.CASE_INSENSITIVE_ORDER));
-    return apps;
+    List<App> immutable = Collections.unmodifiableList(apps);
+    cachedApps = immutable;
+    cachedAppsAtMs = now;
+    return immutable;
   }
 }

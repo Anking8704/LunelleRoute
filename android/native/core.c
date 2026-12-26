@@ -1,6 +1,7 @@
 // JNI adapter for the CMFA build of Mihomo. All names and JSON cross JNI as
 // UTF-8.
 #include <jni.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,6 +25,7 @@ extern int (*logcat_received_func)(void *, const char *);
 static jmethodID route_event;
 static JavaVM *vm;
 static jmethodID protect_socket, socket_owner, completed;
+static atomic_int observe_gate = 0;
 static JNIEnv *environment(int *attached) {
   JNIEnv *e = NULL;
   *attached =
@@ -100,10 +102,12 @@ static void release(void *obj) {
   leave(e, a);
 }
 static int received(void *obj, const char *json) {
+  // Fast zero-overhead gate: when no Java observer or probe is listening, return
+  // immediately without strlen, strstr, JNI thread attach, or heap allocation.
+  if (!atomic_load_explicit(&observe_gate, memory_order_relaxed) || !json)
+    return 0;
   // Drop unrelated or oversized log lines before allocating any Java objects.
   // Go escapes the arrow in JSON. Check the arrow only after Java decodes the message.
-  if (!json)
-    return 0;
   size_t len = strlen(json);
   if (len == 0 || len > 4096)
     return 0;
@@ -154,7 +158,7 @@ JNIEXPORT void JNICALL API(init)(JNIEnv *e, jclass c, jbyteArray path,
                                  jint sdk) {
   char *p = cstring(e, path);
   if (p) {
-    coreInit(p, "1.3.4", "cmfa-2.11.37", sdk);
+    coreInit(p, "1.3.6", "cmfa-2.11.37", sdk);
     free(p);
   }
 }
@@ -230,6 +234,10 @@ JNIEXPORT void JNICALL API(traffic)(JNIEnv *e, jclass c, jlongArray array) {
 }
 JNIEXPORT void JNICALL API(observe)(JNIEnv *e, jclass c, jobject listener) {
   subscribeLogcat((*e)->NewGlobalRef(e, listener));
+}
+
+JNIEXPORT void JNICALL API(setObserving)(JNIEnv *e, jclass c, jboolean on) {
+  atomic_store_explicit(&observe_gate, on ? 1 : 0, memory_order_relaxed);
 }
 
 JNIEXPORT jbyteArray JNICALL API(selectors)(JNIEnv *e, jclass c) {

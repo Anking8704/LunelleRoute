@@ -53,7 +53,7 @@ public final class RouteService extends VpnService {
   static volatile String appliedStrictGlobalTarget = "", appliedSelectChainTarget = "";
   // Store and the service share the process-wide preferences lock when publishing a runtime file.
   static File currentRuntimeConfig;
-  static volatile java.util.function.Consumer<String> onResidentialDeleted;
+  static volatile java.util.function.Consumer<String> onResidentialDeleted, onProfileChanged;
 
   static boolean isGlobalSwitchBlocked(String target) {
     return appliedStrictGlobalAll && !appliedStrictGlobalTarget.equals(target);
@@ -131,9 +131,11 @@ public final class RouteService extends VpnService {
       new Runnable() {
         public void run() {
           if (!ownsEngine || !active) return;
+          PowerManager pm = getSystemService(PowerManager.class);
+          boolean interactive = pm == null || pm.isInteractive();
           Core.traffic(sample);
           traffic.add(sample);
-          if (++tick % 3 == 0)
+          if (interactive && ++tick % 3 == 0)
             getSystemService(NotificationManager.class)
                 .notify(
                     15,
@@ -144,7 +146,7 @@ public final class RouteService extends VpnService {
                             + Traffic.speed(sample[0])
                             + "   ·   "
                             + detail));
-          meterHandler.postDelayed(this, 1000);
+          meterHandler.postDelayed(this, interactive ? 1000 : 5000);
         }
       };
   private ConnectivityManager network;
@@ -208,7 +210,9 @@ public final class RouteService extends VpnService {
     serial.execute(() -> work(token, () -> {
       blockedFailure = false;
       boolean privacy = store.privacyDns(), ipv6 = store.ipv6();
-      boolean missingExit = ProfileConfig.strictResidentialMissing(store.chainConfig(store.current()));
+      String activeId = store.current();
+      ProfileConfig.ChainConfig requested = store.resolveChain(activeId, store.chainConfig(activeId), false);
+      boolean missingExit = ProfileConfig.strictResidentialMissing(requested);
       try {
         tuns.prepare(privacy || missingExit, () -> establish(token, ipv6, true, true), this::teardown);
       } catch (Exception failure) {
@@ -223,7 +227,7 @@ public final class RouteService extends VpnService {
         }
         throw failure;
       }
-      if (missingExit) throw new IllegalArgumentException(ProfileConfig.RESIDENTIAL_DELETED);
+      if (missingExit) throw new IllegalArgumentException(requested.missingMessage());
       connect(token, privacy, ipv6);
     }));
     return START_NOT_STICKY;
@@ -376,24 +380,27 @@ public final class RouteService extends VpnService {
     String merged;
     synchronized (store.prefs) {
       String raw = store.raw(profile);
-      chain = store.chainConfig(profile);
+      chain = store.resolveChain(profile, store.chainConfig(profile), !gemini.isEmpty() &&
+          ("rule".equals(mode) || "auto".equals(mode)));
       if (ProfileConfig.strictResidentialMissing(chain)) {
         tuns.replace(() -> establish(id, ipv6, true, true));
-        throw new IllegalArgumentException(ProfileConfig.RESIDENTIAL_DELETED);
+        throw new IllegalArgumentException(chain.missingMessage());
       }
       residentialNodes = store.residentialNodes();
-      residentialRuntime = !residentialNodes.isEmpty();
+      String googleTarget = store.geminiTarget(profile, raw, residentialNodes);
+      residentialRuntime = !residentialNodes.isEmpty() || (chain.enabled && chain.external()) || chain.geminiExit != null;
       java.util.function.Function<Boolean, ProfileConfig.Rendered> render = usePlatform -> ProfileConfig.renderProfile(
           raw, ipv6, dnsOn, customDns,
-          policies, gemini, owners, mode, privacy, target, node, selected, usePlatform ? bridge : "",
+          policies, googleTarget, owners, mode, privacy, target, node, selected, usePlatform ? bridge : "",
           blockQuic, chain, primary, tcpConcurrent, unifiedDelay, liveConnections,
-          residentialNodes, residentialGuard);
-      renderSession = usePlatform -> testing.attach(render.apply(usePlatform).yaml);
+          residentialNodes, residentialGuard, testing);
+      renderSession = usePlatform -> render.apply(usePlatform).yaml;
       rendered = render.apply(!privacy && platformDns);
+      testing.excludedEntries = rendered.excludedEntries;
       globalChainTarget = rendered.globalChainTarget;
       selectChainTarget = rendered.selectChainTarget;
       selectChainGroups = rendered.selectChainGroups;
-      merged = testing.attach(rendered.yaml);
+      merged = rendered.yaml;
       File dir = new File(home, profile);
       dir.mkdirs();
       runtimeConfig = new File(dir, "config.yaml");
@@ -401,8 +408,18 @@ public final class RouteService extends VpnService {
       String exitId = rendered.residentialExitId;
       if (chain.strictNoFallback && !exitId.isEmpty())
         onResidentialDeleted = deleted -> {
-          if (exitId.equals(deleted)) blockDeletedResidential(id, ipv6);
+          if (exitId.equals(deleted)) blockDeletedExit(id, ipv6, ProfileConfig.RESIDENTIAL_DELETED);
         };
+      if ((chain.enabled && chain.external()) || chain.geminiExit != null) {
+        onProfileChanged = sourceId -> {
+          boolean lostChain = chain.enabled && sourceId.equals(chain.exitProfileId) &&
+              store.resolveExit(profile, sourceId, chain.exitProxyName) == null;
+          boolean lostGemini = chain.geminiExit != null && sourceId.equals(chain.geminiExit.profileId) &&
+              store.resolveExit(profile, sourceId, chain.geminiExit.name) == null;
+          if (lostChain && chain.strictNoFallback) blockDeletedExit(id, ipv6, ProfileConfig.PROFILE_EXIT_DELETED);
+          else if ((lostChain || lostGemini) && !obsolete(id)) finishStop(supersede(true));
+        };
+      }
       Store.write(runtimeConfig, merged);
     }
     if (!initialized) {
@@ -420,16 +437,16 @@ public final class RouteService extends VpnService {
       }
       Core.init(Core.utf(home.getPath()), Build.VERSION.SDK_INT);
       Core.observe(events);
+      RouteEvents.observingSink = Core::setObserving;
+      RouteEvents.syncNativeGate();
       initialized = true;
     }
     ownsEngine = true;
     Core.packages(Core.utf(packagePairs(installed)));
     refreshDns(id);
     loadConfig(id);
-    Map<String, Object> loadedConfig = ProfileConfig.mapping(merged);
-    String fallback = rendered.guardedGlobal ? rendered.globalPreferredTarget : ProfileConfig.catchAllTarget(loadedConfig);
-    String effectiveMode = rendered.guardedGlobal ? "global"
-        : String.valueOf(loadedConfig.getOrDefault("mode", "rule")).toLowerCase(Locale.ROOT);
+    String fallback = rendered.guardedGlobal ? rendered.globalPreferredTarget : rendered.catchAllTarget;
+    String effectiveMode = rendered.guardedGlobal ? "global" : rendered.effectiveMode;
     applySelections(profile, effectiveMode, testing.group, fallback);
     synchronized (tuns) {
       if (obsolete(id)) return;
@@ -451,7 +468,7 @@ public final class RouteService extends VpnService {
       appliedTcpConcurrent = tcpConcurrent;
       appliedUnifiedDelay = unifiedDelay;
       appliedLiveConnections = liveConnections && !residentialRuntime;
-      appliedResidentialCount = residentialNodes.size();
+      appliedResidentialCount = residentialNodes.size() + (chain.external() && rendered.isResidentialExit ? 1 : 0);
       appliedResidentialGuard = rendered.residentialGuard;
       appliedStrictNoFallback = chain.enabled && chain.strictNoFallback;
       boolean strictGlobalAll = chain.strictNoFallback && !globalChainTarget.isEmpty();
@@ -475,6 +492,7 @@ public final class RouteService extends VpnService {
     packagesChanged =
         new BroadcastReceiver() {
           public void onReceive(Context c, Intent i) {
+            Store.invalidateAppsCache();
             serial.execute(
                 () -> {
                   if (ownsEngine) Core.packages(Core.utf(packagePairs(store.apps())));
@@ -488,7 +506,7 @@ public final class RouteService extends VpnService {
     registerReceiver(packagesChanged, filter);
   }
 
-  private void blockDeletedResidential(int session, boolean ipv6) {
+  private void blockDeletedExit(int session, boolean ipv6, String reason) {
     int token;
     synchronized (tuns) {
       if (obsolete(session)) return;
@@ -496,7 +514,7 @@ public final class RouteService extends VpnService {
     }
     serial.execute(() -> work(token, () -> {
       tuns.replace(() -> establish(token, ipv6, true, true));
-      throw new IllegalArgumentException(ProfileConfig.RESIDENTIAL_DELETED);
+      throw new IllegalArgumentException(reason);
     }));
   }
 
@@ -606,7 +624,7 @@ public final class RouteService extends VpnService {
       edit.apply();
     }
     for (Map.Entry<String, String> selection : selections.entrySet()) {
-      if (forceChain && "GLOBAL".equals(selection.getKey())) continue;
+      if ((forceChain || !"global".equals(mode)) && "GLOBAL".equals(selection.getKey())) continue;
       String target = selection.getValue();
       if (target.isEmpty()) continue;
       if (selectChainTarget.equals(target)) {
@@ -1060,6 +1078,7 @@ public final class RouteService extends VpnService {
     if (config.equals(currentRuntimeConfig)) {
       currentRuntimeConfig = null;
       onResidentialDeleted = null;
+      onProfileChanged = null;
     }
     Store.deleteRuntimeConfig(config);
   }

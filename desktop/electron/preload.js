@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('lunelle', {
   updateSettings: (patch) => invoke('updateSettings', patch),
   importSubscription: (options) => invoke('importSubscription', options),
   importLocalYaml: () => invoke('importLocalYaml'),
+  importResidentialYaml: () => invoke('importResidentialYaml'),
+  extractResidential: (id) => invoke('extractResidential', id),
   importResidentialNodes: (payload) => invoke('importResidentialNodes', payload),
   saveResidentialNode: (payload) => invoke('saveResidentialNode', payload),
   deleteResidentialNode: (id) => invoke('deleteResidentialNode', id),

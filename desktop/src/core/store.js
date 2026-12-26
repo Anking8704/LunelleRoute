@@ -9,7 +9,7 @@ const tls = require('node:tls');
 const { createHash, randomUUID } = require('node:crypto');
 const { validateProfile, validateTarget, renderRuntimeConfig, DEFAULT_DNS, TUN_STACKS } = require('./profileConfig');
 const { resolveHostViaDoh } = require('./dohBootstrap');
-const { DEFAULT_CHAIN, createChainGraph, resolveResidential } = require('./chainProxy');
+const { DEFAULT_CHAIN, createChainGraph, resolveResidential, scanProfileExits, profileExitMetadata, findProfileExit, requireProfileExit } = require('./chainProxy');
 const { normalizeResidentialNode } = require('./residentialProxy');
 const { AI_PRESETS, normalizeCustomDomains } = require('./aiPresets');
 
@@ -296,9 +296,22 @@ function createStore(dataDir) {
   function isPlainObject(v) {
     return v !== null && typeof v === 'object' && !Array.isArray(v);
   }
+  let stateCache = null;
+  function invalidateStateCache() {
+    stateCache = null;
+  }
+  function statVersion(file) {
+    try {
+      const s = fs.statSync(file);
+      return s.isFile() ? `${s.mtimeMs}|${s.ctimeMs}|${s.size}` : '';
+    } catch {
+      return '';
+    }
+  }
   // Publishing the journal commits both staged files. A restart finishes any pending renames.
   function recover() {
     if (!fs.existsSync(journal)) return;
+    invalidateStateCache();
     let entry;
     try {
       entry = JSON.parse(fs.readFileSync(journal, 'utf8'));
@@ -370,6 +383,10 @@ function createStore(dataDir) {
   }
   function getState() {
     recover();
+    const version = statVersion(stateFile);
+    if (version && stateCache && stateCache.version === version) {
+      return structuredClone(stateCache.state);
+    }
     const disk = readDiskState();
     const safeProfiles = (Array.isArray(disk.profiles) ? disk.profiles : [])
       .filter(p => isPlainObject(p) && typeof p.id === 'string' && UUID_RE.test(p.id) && typeof p.name === 'string');
@@ -402,6 +419,11 @@ function createStore(dataDir) {
           if (typeof value === typeof config[key] && (key !== 'scope' || ['gemini', 'all', 'select'].includes(value))) config[key] = value;
         }
         if (typeof rawCfg.exitResidentialId === 'string' && rawCfg.exitResidentialId) config.exitResidentialId = rawCfg.exitResidentialId;
+        if (typeof rawCfg.exitProfileId === 'string' && rawCfg.exitProfileId) {
+          config.exitProfileId = rawCfg.exitProfileId;
+          config.exitProxyName = typeof rawCfg.exitProxyName === 'string' ? rawCfg.exitProxyName : '';
+          delete config.exitResidentialId;
+        }
         if (rawCfg.missingExit === true) config.missingExit = true;
         if (typeof rawCfg.failover === 'boolean') config.failover = rawCfg.failover;
         if (typeof rawCfg.strictNoFallback === 'boolean') config.strictNoFallback = rawCfg.strictNoFallback;
@@ -413,11 +435,81 @@ function createStore(dataDir) {
       settings: safeSettings,
     };
     for (const p of state.profiles) p.quota = parseQuota(p.quotaHeader);
+    const cachedVersion = statVersion(stateFile);
+    if (cachedVersion) stateCache = { version: cachedVersion, state: structuredClone(state) };
     return state;
   }
   function persist(state) {
+    invalidateStateCache();
     atomic(stateFile, JSON.stringify(state));
+    const version = statVersion(stateFile);
+    if (version) stateCache = { version, state: structuredClone(state) };
     return state;
+  }
+  // Cache allow-listed display fields, never a transport, a password or the source YAML.
+  // Connection, probe and save paths always read the selected source from disk.
+  const profileCatalog = new Map();
+  function readProfileCatalog(state) {
+    const catalog = new Map();
+    const activeIds = new Set(state.profiles.map(p => p.id));
+    for (const cachedId of profileCatalog.keys()) {
+      if (!activeIds.has(cachedId)) profileCatalog.delete(cachedId);
+    }
+    for (const { id, name } of state.profiles) {
+      try {
+        const file = rawFile(id);
+        const stat = fs.statSync(file);
+        if (stat.size > 8 * 1024 * 1024 || !stat.isFile()) continue;
+        const version = [stat.mtimeMs, stat.ctimeMs, stat.size, name].join('|');
+        let cached = profileCatalog.get(id);
+        if (cached?.version !== version) {
+          const items = scanProfileExits({ id, name, rawYaml: fs.readFileSync(file, 'utf8') }).map(profileExitMetadata);
+          cached = { version, items };
+          profileCatalog.set(id, cached);
+        }
+        catalog.set(id, cached.items);
+      } catch { profileCatalog.delete(id); }
+    }
+    return catalog;
+  }
+  function getProfileVersion(id) {
+    try { return statVersion(rawFile(id)); } catch { return ''; }
+  }
+
+  // Read only the referenced sources on the connection path. Never resolve a missing
+  // reference by its display name in the active subscription.
+  function readProfileExits(state, activeId, ...refs) {
+    const wanted = new Set(refs.map(ref => ref?.exitProfileId).filter(Boolean));
+    const result = [];
+    for (const { id, name } of state.profiles) {
+      if (id === activeId || (refs.length && !wanted.has(id))) continue;
+      try {
+        const file = rawFile(id);
+        if (fs.statSync(file).size > 8 * 1024 * 1024) continue;
+        for (const item of scanProfileExits({ id, name, rawYaml: fs.readFileSync(file, 'utf8') })) {
+          if (!refs.length || refs.some(ref => ref?.exitProfileId === id && ref.exitProxyName === item.name)) result.push(item);
+        }
+      } catch { /* A missing or unreadable source cannot contribute a transport. */ }
+    }
+    return result;
+  }
+
+  function refreshProfileExits(state, sourceId, exits) {
+    profileCatalog.delete(sourceId);
+    for (const cfg of Object.values(state.chainConfigs)) {
+      if (cfg.exitProfileId !== sourceId) continue;
+      if (findProfileExit(exits, cfg)) {
+        cfg.exit = cfg.exitProxyName;
+        delete cfg.missingExit;
+      } else {
+        cfg.missingExit = true;
+        cfg.exit = '';
+        if (!cfg.strictNoFallback) cfg.enabled = false;
+      }
+    }
+    for (const [id, target] of Object.entries(state.geminiTargets)) {
+      if (target?.exitProfileId === sourceId && !findProfileExit(exits, target)) state.geminiTargets[id] = '';
+    }
   }
   const initial = getState();
   let migrate = !fs.existsSync(stateFile);
@@ -435,7 +527,7 @@ function createStore(dataDir) {
     if (!chainConfig.enabled || chainConfig.scope !== 'select' || !selections || !Object.values(selections).some(v => typeof v === 'string')) continue;
     try {
       const { appliedSummary: { chain } } = renderRuntimeConfig({ rawYaml: fs.readFileSync(rawFile(id), 'utf8'),
-        residentialNodes: initial.residentialNodes, chainConfig });
+        residentialNodes: initial.residentialNodes, chainConfig, crossProfileExits: readProfileExits(initial, id, chainConfig) });
       for (const [group, member] of Object.entries(selections)) {
         if (member !== chain.chainName && member !== chain.effectiveTarget) continue;
         selections[group] = { syntheticChain: true };
@@ -483,7 +575,7 @@ function createStore(dataDir) {
       if (newNames.get(id) !== name) replacements.set(name, newNames.get(id) ?? '');
     }
     const chain = state.chainConfigs[pid];
-    if (chain) {
+    if (chain && !chain.exitProfileId) {
       const exitId = chain.exitResidentialId || [...oldNames].find(([, name]) => name === chain.exit)?.[0];
       if (exitId && newNames.has(exitId)) {
         chain.exitResidentialId = exitId;
@@ -498,7 +590,7 @@ function createStore(dataDir) {
       }
     }
     for (const key of ['entry', 'exit']) {
-      if (!replacements.has(chain?.[key])) continue;
+      if ((key === 'exit' && chain?.exitProfileId) || !replacements.has(chain?.[key])) continue;
       chain[key] = replacements.get(chain[key]);
       if (!chain[key] && !chain.missingExit) chain.enabled = false;
     }
@@ -579,6 +671,7 @@ function createStore(dataDir) {
     Object.assign(p, { name: name.trim() || nextName(state.profiles, p.id), url,
       quotaHeader, quotaTime: url ? Date.now() : 0, quota: parseQuota(quotaHeader) });
     if (!existingId) { state.profiles.push(p); state.activeId = p.id; }
+    else refreshProfileExits(state, p.id, scanProfileExits({ id: p.id, name: p.name, rawYaml: text }));
     state.chainConfigs[p.id] ??= { ...EXT_CHAIN_DEFAULTS, aiPresets: [...EXT_CHAIN_DEFAULTS.aiPresets], customDomains: [] };
     fs.mkdirSync(path.dirname(file), { recursive: true });
     write(file + '.tmp', text);
@@ -588,12 +681,17 @@ function createStore(dataDir) {
     return change(s => {
       find(s, id);
       const raw = fs.readFileSync(rawFile(id), 'utf8');
+      if (kind === 'gemini' && target?.exitProfileId) {
+        const { exitProfileId, exitProxyName } = requireProfileExit(readProfileExits(s, id, target), target);
+        s[key][id] = { exitProfileId, exitProxyName };
+        return;
+      }
       const validated = validateTarget(raw, kind, target, { residentialNodes: s.residentialNodes });
       s[key][id] = validated;
     });
   }
   return {
-    getState, parseQuota, addResidentialNodes, saveResidentialNode,
+    getState, parseQuota, addResidentialNodes, saveResidentialNode, readProfileExits, readProfileCatalog, getProfileVersion,
     deleteResidentialNode: id => change(s => {
       if (!s.residentialNodes.some(n => n.id === id)) throw Error('住宅 IP 不存在。');
       replaceResidential(s, s.residentialNodes.filter(n => n.id !== id));
@@ -635,6 +733,7 @@ function createStore(dataDir) {
       const s = getState();
       find(s, id);
       s.profiles = s.profiles.filter(p => p.id !== id);
+      refreshProfileExits(s, id, []);
       if (s.activeId === id) s.activeId = s.profiles[0]?.id ?? '';
       for (const key of ['selections', 'geminiTargets', 'dnsTargets', 'chainConfigs']) delete s[key][id];
       return commitProfile(s, id, 'delete');
@@ -665,18 +764,44 @@ function createStore(dataDir) {
           next.customDomains = cleaned.valid;
         }
       }
-      if (next.missingExit && !patch.exit && !next.strictNoFallback) {
-        next.enabled = false;
+      const crossProfileExits = readProfileExits(s, id, patch.exitProfileId ? patch : next);
+      const explicitResidentialId = typeof patch.exitResidentialId === 'string' && patch.exitResidentialId
+        ? patch.exitResidentialId : '';
+      if (patch.exitProfileId) {
+        const selected = requireProfileExit(crossProfileExits, patch);
+        next.exitProfileId = selected.exitProfileId;
+        next.exit = next.exitProxyName = selected.exitProxyName;
+        if (selected.isResidential && patch.strictNoFallback === undefined) next.strictNoFallback = true;
+        delete next.exitResidentialId;
+        delete next.missingExit;
+      } else if (explicitResidentialId) {
+        delete next.exitProfileId;
+        delete next.exitProxyName;
+        next.exitResidentialId = explicitResidentialId;
+        delete next.missingExit;
+      } else if (Object.hasOwn(patch, 'exit') && (patch.exit || !next.enabled)) {
+        delete next.exitProfileId;
+        delete next.exitProxyName;
         delete next.exitResidentialId;
         delete next.missingExit;
       }
-      if (next.enabled || patch.entry || patch.exit) {
-        const graph = createChainGraph(fs.readFileSync(rawFile(id), 'utf8'), { residentialNodes: s.residentialNodes });
-        if (Object.hasOwn(patch, 'exit') && patch.exit) {
-          delete next.missingExit;
-          delete next.exitResidentialId;
-        }
-        if (!next.missingExit) {
+      if (next.exitProfileId && !findProfileExit(crossProfileExits, next)) next.missingExit = true;
+      if (next.missingExit && !next.strictNoFallback) {
+        next.enabled = false;
+        next.exit = '';
+        delete next.exitResidentialId;
+        delete next.exitProfileId;
+        delete next.exitProxyName;
+        delete next.missingExit;
+      }
+      if (next.enabled || patch.entry || patch.exit || patch.exitProfileId || explicitResidentialId) {
+        const graph = createChainGraph(fs.readFileSync(rawFile(id), 'utf8'), { residentialNodes: s.residentialNodes, crossProfileExits });
+        if (explicitResidentialId) {
+          const resolvedName = graph.residential.nameMap.get(explicitResidentialId);
+          if (!resolvedName) throw Error('所选住宅节点不存在或已被删除，请重新选择。');
+          next.exit = resolvedName;
+          next.exitResidentialId = explicitResidentialId;
+        } else if (!next.missingExit && !next.exitProfileId) {
           const exitId = [...graph.residential.nameMap].find(([, name]) => name === next.exit)?.[0];
           if (exitId) next.exitResidentialId = exitId;
         }
@@ -685,7 +810,8 @@ function createStore(dataDir) {
           if (!analysis.ok) throw Error(analysis.error);
         } else {
           const { entries, exits } = graph.catalog();
-          if ((next.entry && !entries.some(p => p.name === next.entry)) || (next.exit && !exits.some(p => p.name === next.exit))) {
+          if ((next.entry && !entries.some(p => p.name === next.entry)) ||
+              (next.exit && !next.exitProfileId && !exits.some(p => !p.exitProfileId && p.name === next.exit))) {
             throw Error('请选择有效的中转或落地节点。');
           }
         }

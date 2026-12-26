@@ -13,7 +13,7 @@ final class LineTest {
   static final int DOWNLOAD = 4 * 1024 * 1024, UPLOAD = 2 * 1024 * 1024;
   static final String SERVER = "https://speed.cloudflare.com";
   private static final ExecutorService worker = Executors.newSingleThreadExecutor();
-  private static LineTest current;
+  private static volatile LineTest current;
   private static String lastProfile = "", message = "";
   private final BenchRoute route;
   private final String profile, node, rawProfile;
@@ -24,8 +24,9 @@ final class LineTest {
   private final WebTrace trace = new WebTrace();
   private int probeNumber;
 
-  static synchronized WebTrace activeTrace() {
-    return current == null ? null : current.trace;
+  static WebTrace activeTrace() {
+    LineTest active = current;
+    return active == null ? null : active.trace;
   }
 
   private LineTest(
@@ -94,14 +95,19 @@ final class LineTest {
         });
   }
 
-  static synchronized void cancel() {
-    if (current == null) return;
-    current.stopped = true;
-    Call c = current.call;
-    if (c != null) c.cancel();
-    current.trace.clear();
-    message = current.node.isEmpty() ? "批量测速已取消" : current.node + " · 已取消";
-    current = null;
+  static void cancel() {
+    Call activeCall;
+    WebTrace activeTrace;
+    synchronized (LineTest.class) {
+      if (current == null) return;
+      current.stopped = true;
+      activeCall = current.call;
+      activeTrace = current.trace;
+      message = current.node.isEmpty() ? "批量测速已取消" : current.node + " · 已取消";
+      current = null;
+    }
+    if (activeCall != null) activeCall.cancel();
+    activeTrace.clear();
   }
 
   private void check() throws IOException {
@@ -283,7 +289,8 @@ final class LineTest {
       List<String> rawNodes = new ArrayList<>();
       for (int i = 0; i < members.length(); i++) {
         JSONObject p = members.getJSONObject(i);
-        if (!p.optBoolean("isGroup")
+        if (!p.optBoolean("isGroup") && !route.excludedEntries.contains(p.optString("name"))
+            && !ChainAdvisor.isInformation(p.optString("name"))
             && !Arrays.asList("direct", "reject", "rejectdrop", "pass", "dns", "compatible")
                 .contains(p.optString("type").toLowerCase(Locale.ROOT)))
           rawNodes.add(p.getString("name"));

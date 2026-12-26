@@ -16,8 +16,8 @@ const { applySystemProxy, checkElevated, recoverStaleProxy, restoreSystemProxy }
 const { createTray } = require('../src/system/tray');
 const { setAutoLaunch, createResumeMonitor } = require('../src/system/desktopIntegration');
 const { inspectTunEnvironmentAsync } = require('../src/system/tunDiagnostics');
-const { recommendChainRole } = require('../src/core/aiPresets');
-const { parseResidentialBatch, redactResidentialNode, maskEndpoint } = require('../src/core/residentialProxy');
+const { recommendChainRole, isInformationNode } = require('../src/core/aiPresets');
+const { parseResidentialBatch, extractResidentialFromYaml, redactResidentialNode, maskEndpoint } = require('../src/core/residentialProxy');
 const { httpsRequestViaProxy } = require('../src/core/store');
 
 const host = '127.0.0.1';
@@ -129,15 +129,33 @@ function recordGoogleLog({ payload, type } = {}) {
   }
 }
 
-async function stageRules(destination) {
+async function stageFile(src, dst, hardLink) {
+  const srcStat = await fs.stat(src);
+  if (!hardLink) {
+    try {
+      const dstStat = await fs.stat(dst);
+      if (dstStat.isFile() && dstStat.size === srcStat.size && dstStat.mtimeMs >= srcStat.mtimeMs) return;
+    } catch { /* destination missing */ }
+    await fs.copyFile(src, dst);
+    return;
+  }
+  try {
+    await fs.link(src, dst);
+  } catch {
+    await fs.copyFile(src, dst);
+  }
+}
+
+async function stageRules(destination, { hardLink = false } = {}) {
   await fs.mkdir(destination, { recursive: true });
+  const sourceDir = path.dirname(binaryPath);
   await Promise.all(databaseFiles.map((name) =>
-    fs.copyFile(path.join(path.dirname(binaryPath), name), path.join(destination, name))));
+    stageFile(path.join(sourceDir, name), path.join(destination, name), hardLink)));
   // Stage signed WinTun DLL into Mihomo working dir when present so TUN works 100% offline.
-  const wintunSrc = path.join(path.dirname(binaryPath), 'wintun.dll');
+  const wintunSrc = path.join(sourceDir, 'wintun.dll');
   try {
     await fs.access(wintunSrc, constants.R_OK);
-    await fs.copyFile(wintunSrc, path.join(destination, 'wintun.dll'));
+    await stageFile(wintunSrc, path.join(destination, 'wintun.dll'), hardLink);
   } catch {
     // Unit-test harnesses without wintun.dll remain unaffected; release gate verifies wintun.dll.
   }
@@ -165,38 +183,62 @@ function residentialEditorNode(node) {
     hasPassword: Boolean(node.password), createdAt: node.createdAt };
 }
 
+// Cache non-credential projected display metadata for the active profile.
+let activeProfileMetaCache = null;
+
 function rendererState() {
   const state = store.getState();
+  const sources = store.readProfileCatalog(state);
+  const crossProfileExits = [...sources].flatMap(([id, rows]) => id === state.activeId ? [] : rows);
+  const cfg = state.chainConfigs[state.activeId];
+  if (cfg?.exitProfileId && !core.findProfileExit(crossProfileExits, cfg)) {
+    cfg.missingExit = true;
+    cfg.exit = '';
+    if (!cfg.strictNoFallback) cfg.enabled = false;
+  }
+  const decorate = item => ({ ...item, information: isInformationNode(item.name),
+    recommendedRole: item.isResidential ? 'exit' : recommendChainRole(item.name) });
+  const residentialKey = state.residentialNodes
+    .map(n => `${n.id}:${n.name}:${n.protocol}:${n.ispTag}:${n.udp}:${maskEndpoint(n.server, n.port)}`).join('|');
+  const crossKey = crossProfileExits
+    .map(e => `${e.exitProfileId}:${e.exitProxyName}:${e.profileName}:${e.type}:${e.isResidential}`).join('|');
   return {
     ...state,
     residentialNodes: state.residentialNodes.map(residentialEditorNode),
-    profiles: state.profiles.map((profile) => {
-      let targets = [];
-      let geminiTargets = [];
-      let dnsTargets = [];
-      let chainCatalog = { entries: [], exits: [] };
+    profiles: state.profiles.map(({ id, name, url, quota, quotaTime }) => {
+      const own = (sources.get(id) ?? []).filter(e => e.isResidential);
+      const profile = { id, name, url: Boolean(url), quota, quotaTime, residentialCount: own.length,
+        canExtract: own.some(e => ['socks5', 'http'].includes(e.type)) };
+      if (id !== state.activeId) return profile;
       try {
-        const raw = store.readRawProfile(profile.id);
-        const options = { residentialNodes: state.residentialNodes };
-        targets = core.extractTargets(raw, options);
-        geminiTargets = core.extractSelectableTargets(raw, 'gemini', options);
-        dnsTargets = core.extractSelectableTargets(raw, 'dns', options);
-        const catalog = core.extractChainCatalog(raw, options);
-        chainCatalog = {
-          entries: catalog.entries.map((item) => ({ ...item, recommendedRole: item.isResidential ? 'exit' : recommendChainRole(item.name) })),
-          exits: catalog.exits.map((item) => ({ ...item, recommendedRole: item.isResidential ? 'exit' : recommendChainRole(item.name) })),
-        };
+        const fileVer = store.getProfileVersion ? store.getProfileVersion(id) : '';
+        const cacheKey = fileVer ? `${id}#${fileVer}#${residentialKey}#${crossKey}` : '';
+        if (cacheKey && activeProfileMetaCache?.key === cacheKey) {
+          return { ...profile, ...activeProfileMetaCache.data };
+        }
+        const raw = store.readRawProfile(id);
+        const options = { residentialNodes: state.residentialNodes, crossProfileExits };
+        const { targets, catalog } = core.inspectActiveProfile(raw, options);
+        const chainCatalog = { entries: catalog.entries.map(decorate), exits: catalog.exits.map(decorate) };
+        const geminiTargets = targets.filter(t => t !== 'REJECT');
+        const dnsTargets = geminiTargets.filter(t => !/[&=]/.test(t));
+        const data = { targets, geminiTargets, dnsTargets, chainCatalog };
+        if (cacheKey) activeProfileMetaCache = { key: cacheKey, data };
+        return { ...profile, ...data };
       } catch {
-        // A damaged profile remains visible so it can be replaced or deleted.
+        activeProfileMetaCache = null;
+        return profile; // Still allow replacement or deletion of a damaged profile.
       }
-      return { ...profile, targets, geminiTargets, dnsTargets, chainCatalog,
-        chainEntries: chainCatalog.entries, chainExits: chainCatalog.exits };
     }),
   };
 }
 
 async function applySelections(client, selections, mode, chain) {
-  const groups = await client.getGroups();
+  const initialRaw = await client.getProxies();
+  const initialProxies = initialRaw?.proxies ?? initialRaw ?? {};
+  const groups = client.groupsFromProxies
+    ? client.groupsFromProxies(initialProxies)
+    : await client.getGroups();
   const strict = chain?.enabled && chain.strictNoFallback;
   const resolve = value => value?.syntheticChain === true
     ? (chain?.enabled && (chain.effectiveTarget || chain.chainName)) : value;
@@ -204,27 +246,31 @@ async function applySelections(client, selections, mode, chain) {
   const globalChain = mode === 'global' && chain?.enabled && chain.scope === 'all' && (chain.effectiveTarget || chain.chainName);
   if (Object.keys(selections).length) {
     for (const group of groups) {
-      if (globalChain && group.name === 'GLOBAL') continue;
+      if (group.name === 'GLOBAL' && (globalChain || mode !== 'global')) continue;
       const saved = Object.hasOwn(selections, group.name) && selections[group.name];
+      if (saved?.syntheticChain && chain?.scope !== 'select') continue;
+      const required = saved?.syntheticChain === true || (mode === 'global' && group.name === 'GLOBAL');
       const node = resolve(saved);
       if (node && group.proxies.some((member) => member.name === node)) {
-        if (strict || (mode === 'global' && group.name === 'GLOBAL') || saved?.syntheticChain) {
+        if (required) {
           await client.selectProxy(group.name, node);
           verified.set(group.name, node);
         } else await client.selectProxy(group.name, node).catch(() => {});
-      } else if (node && (strict || saved?.syntheticChain)) {
+      } else if (node && required && (strict || saved?.syntheticChain)) {
         throw new ConnectionError('当前策略组无法恢复保存的出口。', 'CHAIN_SELECT_FAILED');
       }
     }
   }
   if (chain?.enabled && chain.scope === 'select' && Object.entries(selections).some(([group, value]) =>
-    value?.syntheticChain && !verified.has(group))) {
+    value?.syntheticChain && (mode === 'global' || group !== 'GLOBAL') && !verified.has(group))) {
     throw new ConnectionError('保存的策略组或链式出口已失效。', 'CHAIN_SELECT_FAILED');
   }
+  let latestProxies = initialProxies;
   if (verified.size) {
-    const { proxies } = await client.getProxies();
+    const refreshed = await client.getProxies();
+    latestProxies = refreshed?.proxies ?? refreshed ?? {};
     for (const [name, node] of verified) {
-      if (proxies?.[name]?.now !== node) throw new ConnectionError('保存的策略组出口未生效。', 'CHAIN_SELECT_FAILED');
+      if (latestProxies?.[name]?.now !== node) throw new ConnectionError('保存的策略组出口未生效。', 'CHAIN_SELECT_FAILED');
     }
   }
   if (mode === 'global') {
@@ -235,7 +281,9 @@ async function applySelections(client, selections, mode, chain) {
       }
       return;
     }
-    const freshGroups = await client.getGroups();
+    const freshGroups = client.groupsFromProxies
+      ? client.groupsFromProxies(latestProxies)
+      : await client.getGroups();
     const globalGroup = freshGroups.find((g) => g.name === 'GLOBAL');
     if (!globalGroup) throw new ConnectionError('未找到 GLOBAL 策略组。', 'GLOBAL_NO_PROXY');
     const explicitGlobal = resolve(Object.hasOwn(selections, 'GLOBAL') && selections.GLOBAL);
@@ -254,8 +302,8 @@ async function applySelections(client, selections, mode, chain) {
         throw new ConnectionError('全局模式未找到可用代理出口，请检查配置节点。', 'GLOBAL_NO_PROXY');
       }
       await client.selectProxy('GLOBAL', preferred.name);
-      const verified = (await client.getGroups()).find((g) => g.name === 'GLOBAL');
-      if (verified?.now !== preferred.name) {
+      const afterRaw = await client.getProxies();
+      if (afterRaw?.proxies?.GLOBAL?.now !== preferred.name) {
         throw new ConnectionError('全局模式出口切换未生效，请重试。', 'GLOBAL_SELECT_FAILED');
       }
     }
@@ -356,7 +404,10 @@ async function connect() {
     const state = store.getState();
     const profileId = requireProfile(state);
     const { settings } = state;
-    core.assertResidentialExit(state.chainConfigs[profileId], state.residentialNodes);
+    const chainConfig = state.chainConfigs[profileId];
+    const crossProfileExits = store.readProfileExits(state, profileId, chainConfig, state.geminiTargets[profileId]);
+    core.assertResidentialExit(chainConfig, state.residentialNodes, crossProfileExits);
+    if (chainConfig.exitProfileId && !core.findProfileExit(crossProfileExits, chainConfig)) chainConfig.enabled = false;
     const isTun = settings.takeoverMode === 'tun' || settings.tunMode === true;
     const isSystemProxy = !isTun;
     errorCode = 'PROFILE_READ_FAILED';
@@ -388,15 +439,18 @@ async function connect() {
     const ports = await allocateSessionPorts(state.chainConfigs[profileId]?.enabled);
     const renderOptions = {
       rawYaml, settings, geminiTarget: state.geminiTargets[profileId], dnsTarget: state.dnsTargets[profileId],
-      chainConfig: state.chainConfigs[profileId], residentialNodes: state.residentialNodes,
+      chainConfig, crossProfileExits, residentialNodes: state.residentialNodes,
       dohRuntimeUrls: dohState?.runtimeUrls ?? [], tunEnabled: isTun,
     };
     const rendered = core.renderRuntimeConfig({
       ...renderOptions, chainProbePort: ports.chainProbePort, mixedPort: ports.mixedPort, controllerAddr: host + ':' + ports.controllerPort,
       controllerSecret: ports.controllerSecret,
     });
-    await stageRules(coreDir);
-    await fs.writeFile(runtimePath, rendered.yaml, { mode: 0o600 });
+    await fs.mkdir(coreDir, { recursive: true });
+    await Promise.all([
+      stageRules(coreDir),
+      fs.writeFile(runtimePath, rendered.yaml, { mode: 0o600 }),
+    ]);
     if (closing) throw new Error('Shutting down');
 
     errorCode = 'CORE_START_FAILED';
@@ -419,8 +473,10 @@ async function connect() {
     if (isTun && !tunReady) {
       // WinTun adapter initialization can take a few hundred ms after /version becomes ready.
       const tunDeadline = Date.now() + 3500;
+      let pollDelay = 40;
       while (Date.now() < tunDeadline && runner.running && !closing) {
-        await new Promise((r) => setTimeout(r, 250));
+        await new Promise((r) => setTimeout(r, pollDelay));
+        pollDelay = Math.min(250, pollDelay * 2);
         const polled = await client.getConfigs().catch(() => null);
         if (polled?.tun?.enable === true) {
           tunReady = true;
@@ -429,7 +485,7 @@ async function connect() {
       }
     }
     if (isTun && !tunReady) {
-      const tailHint = state.residentialNodes.length ? '' : runner.getTail().filter((line) => /error|fatal|wintun|tun|denied|in use/i.test(line)).slice(-2).join(' ; ');
+      const tailHint = rendered.appliedSummary.privateRuntime ? '' : runner.getTail().filter((line) => /error|fatal|wintun|tun|denied|in use/i.test(line)).slice(-2).join(' ; ');
       const suffix = tailHint ? `（内核提示：${tailHint}）` : '';
       throw new ConnectionError('TUN 虚拟网卡未能成功启用（请检查管理员权限、虚拟网卡驱动或是否与其他 VPN 冲突），已取消接管。' + suffix, 'TUN_INIT_FAILED');
     }
@@ -437,7 +493,7 @@ async function connect() {
     await applySelections(client, state.selections[profileId] ?? {}, settings.mode, rendered.appliedSummary.chain);
     recentGoogle = [];
     client.getTrafficStream((sample) => { if (active === session) send('traffic', sample); });
-    client.getLogStream((log) => { if (active === session) recordGoogleLog(log); });
+    if (!rendered.appliedSummary.privateRuntime) client.getLogStream((log) => { if (active === session) recordGoogleLog(log); });
 
     errorCode = 'SYSTEM_PROXY_FAILED';
     message = '无法接管 Windows 系统代理，请检查当前用户权限或系统自动代理 (PAC) 设置。';
@@ -458,7 +514,7 @@ async function connect() {
       reportCleanupError();
       throw new Error(status.lastError);
     }
-    if (error instanceof ConnectionError || error?.code === 'MISSING_RESIDENTIAL_EXIT') {
+    if (error instanceof ConnectionError || ['MISSING_RESIDENTIAL_EXIT', 'MISSING_PROFILE_EXIT'].includes(error?.code)) {
       errorCode = error.code;
       message = error.message;
     }
@@ -479,11 +535,13 @@ function requireConnection() {
 
 async function testAllDelays(group) {
   const session = requireConnection();
-  const groups = await session.client.getGroups();
-  const target = groups.find(({ name }) => name === group);
-  if (!target) throw new Error('策略组已失效，请刷新列表。');
   const raw = await session.client.getProxies();
   const proxies = raw.proxies ?? raw;
+  const groups = session.client.groupsFromProxies
+    ? session.client.groupsFromProxies(proxies)
+    : await session.client.getGroups();
+  const target = groups.find(({ name }) => name === group);
+  if (!target) throw new Error('策略组已失效，请刷新列表。');
   const exposed = target.proxies.filter(({ name }) => Object.hasOwn(proxies, name));
   const unresolved = target.proxies.filter(({ name }) => !Object.hasOwn(proxies, name));
   const results = Object.create(null);
@@ -492,11 +550,11 @@ async function testAllDelays(group) {
     results[node] = value;
     if (active === session) send('delayUpdate', { group, node, delay: value });
   };
-  const serverMap = core.extractProxyServerMap(session.renderOptions?.rawYaml || '');
+  session.serverMap ??= core.extractProxyServerMap(session.renderOptions?.rawYaml || '');
   const tasks = [
     core.runSmartDelayBatch({
       nodes: exposed.map(({ name }) => name),
-      serverMap,
+      serverMap: session.serverMap,
       probe: (name, timeoutMs) => session.client.testDelay(name, delayUrl, timeoutMs),
       onUpdate: publish,
       isCancelled: () => active !== session,
@@ -541,8 +599,10 @@ async function isolatedLineTest(session, group, node, mode, signal, stateRef) {
       mixedPort: 0, tunEnabled: false, controllerAddr: host + ':' + ports.controllerPort,
       controllerSecret: ports.controllerSecret,
     });
-    await stageRules(directory);
-    await fs.writeFile(testConfig, yaml + listenerConfig(ports.mixedPort, directTarget ? node : group), { mode: 0o600 });
+    await Promise.all([
+      stageRules(directory, { hardLink: true }),
+      fs.writeFile(testConfig, yaml + listenerConfig(ports.mixedPort, directTarget ? node : group), { mode: 0o600 }),
+    ]);
     signal.throwIfAborted();
     await testRunner.start({ configPath: testConfig, coreDir: directory, binaryPath });
     signal.throwIfAborted();
@@ -594,7 +654,11 @@ async function runChainProbe(options, single, ref) {
     }
   }
   if (single && typeof options.entry !== 'string') throw Error('请选择中转节点。');
+  const saved = state.chainConfigs[profileId];
+  const selected = !options.exitProfileId && saved?.exitProfileId && saved.exit === options.exit ? saved : options;
+  const refExit = { exitProfileId: selected.exitProfileId, exitProxyName: selected.exitProxyName };
   const batch = core.prepareChainProbes({ rawYaml, exit: options.exit, entry: single ? options.entry : undefined,
+    ...refExit, crossProfileExits: store.readProfileExits(state, profileId, refExit),
     residentialNodes: state.residentialNodes, ipv6: settings.ipv6, strictNoFallback: state.chainConfigs[profileId]?.strictNoFallback,
     failover: state.chainConfigs[profileId]?.failover, optimizeMux: options.optimizeMux,
     maxCandidates: options.maxCandidates, candidates: options.candidates, delays });
@@ -624,8 +688,10 @@ async function runChainProbe(options, single, ref) {
       dohRuntimeUrls, dnsTarget: state.dnsTargets[profileId], mixedPort: 0, tunEnabled: false,
       controllerAddr: host + ':' + ports.controllerPort, controllerSecret: ports.controllerSecret, probeNodes: batch.nodes });
     const configPath = path.join(ref.directory, 'config.yaml');
-    await stageRules(ref.directory);
-    await fs.writeFile(configPath, yaml, { mode: 0o600 });
+    await Promise.all([
+      stageRules(ref.directory, { hardLink: true }),
+      fs.writeFile(configPath, yaml, { mode: 0o600 }),
+    ]);
     signal.throwIfAborted();
     await ref.runner.start({ configPath, coreDir: ref.directory, binaryPath });
     client = core.createMihomoClient({ host, port: ports.controllerPort, secret: ports.controllerSecret });
@@ -686,12 +752,12 @@ async function testNode({ group, node, mode } = {}) {
   return done;
 }
 
-async function importLocalYaml() {
+async function pickYaml() {
   const { canceled, filePaths } = await dialog.showOpenDialog(window, {
     title: '导入本地 YAML', properties: ['openFile'],
     filters: [{ name: 'YAML', extensions: ['yaml', 'yml'] }],
   });
-  if (canceled || !filePaths[0]) return rendererState();
+  if (canceled || !filePaths[0]) return null;
   const filename = filePaths[0];
   const handle = await fs.open(filename, 'r');
   let contents;
@@ -710,7 +776,23 @@ async function importLocalYaml() {
   } finally {
     await handle.close();
   }
-  const name = path.basename(filename, path.extname(filename));
+  return { name: path.basename(filename, path.extname(filename)), text: contents };
+}
+
+function importResidential(payload, yamlOnly = false) {
+  const parse = yamlOnly ? extractResidentialFromYaml : parseResidentialBatch;
+  const { nodes, errors } = parse(payload?.text, { defaultProtocol: payload?.defaultProtocol,
+    defaultTag: payload?.defaultTag, existing: store.getState().residentialNodes });
+  const { added } = store.addResidentialNodes(nodes);
+  return { added: added.map(residentialEditorNode), errors: errors.map(e => ({
+    line: e.line, raw: '', message: e.message.split('：')[0],
+  })), state: rendererState() };
+}
+
+async function importLocalYaml() {
+  const file = await pickYaml();
+  if (!file) return rendererState();
+  const { name, text: contents } = file;
   return queue(async () => {
     await store.importYaml({ name, text: contents });
     return rendererState();
@@ -847,19 +929,24 @@ function registerIpc() {
       }
       updateTray();
     }),
-    importSubscription: mutate((options) => store.importSubscription({
-      ...(options || {}),
-      mixedPort: status.state === 'running' ? status.mixedPort : null,
-    })),
-    importLocalYaml,
-    importResidentialNodes: payload => queue(() => {
-      const { nodes, errors } = parseResidentialBatch(payload?.text, { defaultProtocol: payload?.defaultProtocol, defaultTag: payload?.defaultTag });
-      const { added } = store.addResidentialNodes(nodes);
-      // Even a malformed paste may contain credentials outside the expected password slot.
-      return { added: added.map(residentialEditorNode), errors: errors.map(e => ({
-        line: e.line, raw: '', message: e.message.split('：')[0],
-      })), state: rendererState() };
+    importSubscription: mutate(async options => {
+      const existing = options?.existingId && store.getState().profiles.find(p => p.id === options.existingId);
+      const state = await store.importSubscription({ ...options, url: existing ? existing.url : options?.url,
+        mixedPort: status.state === 'running' ? status.mixedPort : null });
+      if (existing && active) {
+        const { chainConfig, geminiTarget } = active.renderOptions;
+        const refs = [chainConfig.enabled && chainConfig, geminiTarget].filter(r => r?.exitProfileId === existing.id);
+        const exits = refs.length ? store.readProfileExits(state, active.profileId, ...refs) : [];
+        if (refs.some(ref => !core.findProfileExit(exits, ref))) await disconnect();
+      }
     }),
+    importLocalYaml,
+    importResidentialNodes: payload => queue(() => importResidential(payload)),
+    importResidentialYaml: async () => {
+      const file = await pickYaml();
+      return file && queue(() => importResidential(file, true));
+    },
+    extractResidential: id => queue(() => importResidential({ text: store.readRawProfile(id) }, true)),
     saveResidentialNode: payload => queue(() => {
       const { node } = store.saveResidentialNode(payload);
       return { node: residentialEditorNode(node), state: rendererState() };
@@ -875,7 +962,8 @@ function registerIpc() {
     checkResidentialExit,
     renameProfile: mutate((id, name) => store.renameProfile(id, name)),
     deleteProfile: mutate(async (id) => {
-      if (active?.profileId === id) await disconnect();
+      if (active?.profileId === id || active?.renderOptions.chainConfig?.exitProfileId === id ||
+          active?.renderOptions.geminiTarget?.exitProfileId === id) await disconnect();
       await store.deleteProfile(id);
     }),
     setActiveProfile: mutate((id) => store.setActiveProfile(id)),

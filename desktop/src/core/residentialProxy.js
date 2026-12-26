@@ -5,6 +5,7 @@
 const crypto = require('node:crypto');
 const net = require('node:net');
 const yaml = require('js-yaml');
+const { isInformationNode } = require('./aiPresets');
 
 const RESIDENTIAL_PROTOCOLS = Object.freeze(['socks5', 'http', 'https']);
 const ISP_TAGS = Object.freeze(['双ISP家宽', '静态住宅', '原生住宅', 'ISP落地', '自定义']);
@@ -15,7 +16,7 @@ const STUN_BLOCK_RULES = Object.freeze([
 ]);
 
 const RESERVED_NAMES = Object.freeze(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'PASS-RULE', 'COMPATIBLE', 'GLOBAL']);
-// Only names are inspected in this pass. Preserve their spelling, including leading zeros.
+// Keep the original spelling of scalar names and credentials, including leading zeros.
 const nameSchema = yaml.DEFAULT_SCHEMA.extend({ implicit: ['int', 'float', 'bool', 'null', 'timestamp'].map(key => {
   const type = yaml.types[key];
   return new yaml.Type(type.tag, { kind: 'scalar', resolve: type.resolve, construct: value => value });
@@ -69,11 +70,11 @@ function validateServer(value) {
   const bare = server.startsWith('[') && server.endsWith(']') ? server.slice(1, -1) : server;
   if (net.isIPv4(bare)) return bare;
   if (net.isIPv6(bare)) return bare;
-  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(bare)) fail('住宅 IP 的 IPv4 地址无效：' + bare);
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(bare)) fail('住宅 IP 的 IPv4 地址无效。');
   if (/[^\x21-\x7e]/.test(server)) fail('住宅 IP 域名只能使用 ASCII 字符，请填写 punycode 域名。');
-  if (server.startsWith('.') || server.endsWith('.') || server.includes('..')) fail('住宅 IP 域名格式无效：' + server);
+  if (server.startsWith('.') || server.endsWith('.') || server.includes('..')) fail('住宅 IP 域名格式无效。');
   for (const label of server.split('.')) {
-    if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label)) fail('住宅 IP 域名格式无效：' + server);
+    if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label)) fail('住宅 IP 域名格式无效。');
   }
   return server.toLowerCase();
 }
@@ -287,8 +288,84 @@ function maskRawLine(line) {
   return prefix + masked + remark;
 }
 
+function uniqueResidentialNodes(nodes, existing = []) {
+  const key = n => JSON.stringify([n.protocol, n.server.toLowerCase(), Number(n.port), n.username || '']);
+  const seen = new Set(existing.map(key));
+  return nodes.filter(node => {
+    const id = key(node);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+// Only self-contained transports are portable. Never fetch a remote provider or
+// drop provider overrides (which may carry a dialer or rename the proxy).
+function staticProfileProxies(doc) {
+  const result = Array.isArray(doc?.proxies) ? [...doc.proxies] : [];
+  for (const provider of Object.values(doc?.['proxy-providers'] ?? {})) {
+    if (provider?.type !== 'inline' || Object.hasOwn(provider, 'override') || !Array.isArray(provider.payload)) continue;
+    for (const node of provider.payload) result.push(node);
+  }
+  return result;
+}
+
+// Keep the normal typed parse for ports, booleans and nested transport options.
+// A second, lexical read is needed only when YAML coerced a text field.
+const textFields = ['name', 'username', 'password', 'uuid', 'auth', 'auth-str', 'token', 'psk', 'private-key', 'public-key'];
+function profileTransports(doc, rawYaml) {
+  const proxies = staticProfileProxies(doc);
+  let lexical;
+  for (const [i, p] of proxies.entries()) {
+    if (!isObject(p)) continue;
+    for (const key of textFields) {
+      if (!Object.hasOwn(p, key) || typeof p[key] === 'string') continue;
+      lexical ??= staticProfileProxies(yaml.load(rawYaml, { schema: nameSchema }));
+      if (lexical.length !== proxies.length) fail('配置节点映射无效。');
+      const value = lexical[i]?.[key];
+      if (typeof value !== 'string') continue;
+      if (proxies[i] === p) proxies[i] = { ...p };
+      proxies[i][key] = value;
+    }
+  }
+  return proxies;
+}
+
+function extractResidentialFromYaml(text, options = {}) {
+  if (typeof text !== 'string' || Buffer.byteLength(text) > 8 * 1024 * 1024) fail('住宅 YAML 须在 8 MiB 以内。');
+  let doc;
+  try { doc = yaml.load(text, { schema: nameSchema }); }
+  catch { fail('住宅 YAML 格式无效，请检查缩进和引号。'); }
+  const proxies = staticProfileProxies(doc);
+  if (!proxies.length) fail('住宅 YAML 需要 proxies 列表。');
+  const nodes = [], errors = [];
+  function flag(value) {
+    if (value == null) return false;
+    if (!/^(true|false)$/i.test(value)) fail('开关字段无效。');
+    return /^true$/i.test(value);
+  }
+  for (const [index, p] of proxies.entries()) {
+    if (!RESIDENTIAL_PROTOCOLS.includes(p?.type) || isInformationNode(p.name)) continue;
+    try {
+      if (p['dialer-proxy'] && p['dialer-proxy'] !== 'DIRECT') fail('依赖其他代理。');
+      nodes.push(normalizeResidentialNode({
+        name: p.name, protocol: p.type, server: p.server, port: p.port, username: p.username, password: p.password,
+        tls: flag(p.tls), udp: flag(p.udp), skipCertVerify: flag(p['skip-cert-verify']),
+        ispTag: resolveTag(options.defaultTag),
+      }));
+    } catch {
+      errors.push({ line: index + 1, raw: '', message: '节点参数无效或依赖其他前置代理，已跳过。' });
+    }
+  }
+  if (!nodes.length && !errors.length) fail('未找到可提取的 SOCKS5、HTTP 或 HTTPS 节点。');
+  const unique = uniqueResidentialNodes(nodes, options.existing);
+  if (unique.length > MAX_BATCH_NODES) fail('一次最多导入 64 个住宅 IP。');
+  return { nodes: unique, errors };
+}
+
 function parseResidentialBatch(text, options = {}) {
   if (typeof text !== 'string') fail('批量粘贴内容必须是文本。');
+  if (/(?:^|[{,])\s*["']?(?:proxies|proxy-providers)["']?\s*:/m.test(text)) return extractResidentialFromYaml(text, options);
   if (text.length > MAX_BATCH_CHARS) fail('批量粘贴内容过长，最多 32768 个字符。');
   const nodes = [];
   const errors = [];
@@ -302,7 +379,7 @@ function parseResidentialBatch(text, options = {}) {
       errors.push({ line: i + 1, raw: maskRawLine(lines[i]), message: error.message });
     }
   }
-  return { nodes, errors };
+  return { nodes: uniqueResidentialNodes(nodes, options.existing), errors };
 }
 
 function uniqueName(base, taken) {
@@ -415,15 +492,31 @@ function redactResidentialNode(node) {
   };
 }
 
-function injectResidentialIntoYaml(rawYaml, residentialNodes, reserved = []) {
+function allStringNames(doc) {
+  const list = value => Array.isArray(value) ? value : [];
+  const check = item => item?.name == null || typeof item.name === 'string';
+  for (const item of list(doc?.proxies)) if (!check(item)) return false;
+  for (const item of list(doc?.['proxy-groups'])) if (!check(item)) return false;
+  const providers = isObject(doc?.['proxy-providers']) ? doc['proxy-providers'] : {};
+  for (const provider of Object.values(providers)) {
+    for (const item of list(provider?.payload)) if (!check(item)) return false;
+  }
+  return true;
+}
+
+function injectResidentialIntoYaml(rawYaml, residentialNodes, reserved = [], preParsedDoc) {
   if (typeof rawYaml !== 'string' || !rawYaml.trim()) fail('订阅 YAML 无效。');
   let doc;
-  try {
-    doc = yaml.load(rawYaml, { schema: nameSchema });
-  } catch {
-    fail('订阅 YAML 无效。');
+  if (preParsedDoc !== undefined && (preParsedDoc === null || isObject(preParsedDoc)) && allStringNames(preParsedDoc)) {
+    doc = preParsedDoc;
+  } else {
+    try {
+      doc = yaml.load(rawYaml, { schema: nameSchema });
+    } catch {
+      fail('订阅 YAML 无效。');
+    }
+    if (doc !== null && doc !== undefined && !isObject(doc)) fail('订阅 YAML 无效。');
   }
-  if (doc !== null && doc !== undefined && !isObject(doc)) fail('订阅 YAML 无效。');
   const list = value => Array.isArray(value) ? value : [];
   const taken = new Set([...RESERVED_NAMES, ...reserved]);
   function reserve(proxy) {
@@ -453,7 +546,7 @@ module.exports = {
   ISP_TAGS,
   STUN_BLOCK_RULES,
   parseResidentialLine,
-  parseResidentialBatch,
+  parseResidentialBatch, extractResidentialFromYaml, uniqueResidentialNodes, profileTransports,
   normalizeResidentialNode,
   toMihomoProxy,
   maskEndpoint,

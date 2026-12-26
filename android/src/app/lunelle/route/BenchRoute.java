@@ -8,6 +8,7 @@ import java.util.*;
 final class BenchRoute {
   final String group, password;
   final int port;
+  Set<String> excludedEntries = Collections.emptySet();
   final Map<String, String> batchResults = new java.util.concurrent.ConcurrentHashMap<>();
 
   BenchRoute(String profile) throws IOException {
@@ -18,8 +19,7 @@ final class BenchRoute {
     }
   }
 
-  String attach(String yaml) {
-    Map<String, Object> cfg = ProfileConfig.mapping(yaml);
+  void attachToConfig(Map<String, Object> cfg) {
     Set<String> nodes = new LinkedHashSet<>();
     nodes.add("DIRECT");
     for (Object proxy : ProfileConfig.list(cfg.get("proxies"))) {
@@ -47,6 +47,11 @@ final class BenchRoute {
     listener.put("users", Collections.singletonList(user));
     listener.put("proxy", group);
     cfg.put("listeners", Collections.singletonList(listener));
+  }
+
+  String attach(String yaml) {
+    Map<String, Object> cfg = ProfileConfig.mapping(yaml);
+    attachToConfig(cfg);
     return ProfileConfig.emitRuntime(cfg, yaml);
   }
 }

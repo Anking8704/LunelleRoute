@@ -40,6 +40,7 @@ public final class RouteChecks {
     checkQuicModes();
     checkChainedProxy();
     checkResidentialParsing();
+    String crossYaml = checkCrossProfile();
     String[] strictGlobalYaml = checkStrictResidentialRules();
     String residentialYaml = checkResidentialRuntime();
     checkResidentialDeletion();
@@ -274,6 +275,8 @@ public final class RouteChecks {
     System.out.println("PASS: connection parsing, redaction, classification, search and 80-entry eviction.");
     System.out.println("PASS: chain role weighting, stable sorting and custom domain validation.");
     System.out.println("PASS: connection tracking with the Google preset disabled and session reset.");
+    if (args.length >= 2 && "--emit-cross-yaml".equals(args[0]))
+      java.nio.file.Files.write(java.nio.file.Paths.get(args[1]), crossYaml.getBytes(StandardCharsets.UTF_8));
     if (args.length >= 2 && "--emit-residential-yaml".equals(args[0])) {
       java.nio.file.Files.write(java.nio.file.Paths.get(args[1]), residentialYaml.getBytes(StandardCharsets.UTF_8));
       for (int i = 2; i < args.length && i - 2 < strictGlobalYaml.length; i++)
@@ -1382,6 +1385,128 @@ public final class RouteChecks {
     System.out.println("PASS: residential input formats and persistence round trip.");
   }
 
+  private static String checkCrossProfile() throws Exception {
+    String active = "proxies:\n"
+        + "  - {name: IPRoyal-US, type: http, server: 127.0.0.1, port: 8080}\n"
+        + "  - {name: 链式落地, type: http, server: 127.0.0.1, port: 8081}\n"
+        + "proxy-groups:\n  - {name: Main, type: select, proxies: [IPRoyal-US]}\n"
+        + "  - {name: Auto, type: select, include-all-proxies: true, exclude-filter: old}\n"
+        + "rules: ['MATCH,Main']\n"
+        + "dns: {enable: true, nameserver: ['https://1.1.1.1/dns-query#Main'],"
+        + " proxy-server-nameserver: ['https://1.1.1.1/dns-query#RULES']}\n";
+    String foreign = "base: &base {type: socks5, server: home.example, port: 1080, username: 000007,"
+        + " password: 001234567890123456789012345, udp: true}\nproxies:\n"
+        + "  - {name: IPRoyal-US, <<: *base}\n  - {name: duplicate, <<: *base, password: other}\n"
+        + "  - {name: TLS, type: http, server: example.org, port: 443, tls: true,"
+        + " skip-cert-verify: true, password: 'a:b#c'}\n"
+        + "  - {name: 外部依赖, <<: *base, dialer-proxy: Main}\n"
+        + "  - {name: 套餐到期：长期有效, <<: *base}\n  - {name: bypass, type: direct}\n"
+        + "  - {name: Transit, type: trojan, server: unused.invalid, port: 443, password: 000123,"
+        + " network: ws, ws-opts: {path: /abc, headers: {Token: 000000000077}}}\n";
+    ResidentialProxy.BatchResult parsed = ResidentialProxy.parseBatch(foreign, null, null);
+    check(parsed.nodes.size() == 2 && parsed.errors.size() == 1, "extract YAML and deduplicate by account");
+    ResidentialProxy.Node first = parsed.nodes.get(0), second = parsed.nodes.get(1);
+    check("000007".equals(first.username) && "001234567890123456789012345".equals(first.password)
+        && first.udp && "https".equals(second.protocol) && second.tls && second.skipCertVerify
+        && !second.udp && "a:b#c".equals(second.password), "credentials and TLS flags");
+    check(ResidentialProxy.uniqueNodes(parsed.nodes, parsed.nodes).isEmpty(), "repeat import is a no-op");
+    check(!ResidentialProxy.parseBatch("proxies: [password: unsafe-token", null, null)
+        .errors.toString().contains("unsafe-token"), "safe malformed YAML error");
+    Map<String, String> profiles = new LinkedHashMap<>();
+    profiles.put("missing", "Missing");
+    profiles.put("broken", "Broken");
+    profiles.put("b", "Home");
+    List<ProfileConfig.ProfileExit> catalog = Store.catalog(profiles, id -> {
+      if ("missing".equals(id)) throw new java.io.IOException();
+      return "broken".equals(id) ? "proxies: [" : foreign;
+    });
+    check(catalog.size() == 4 && catalog.get(0).matches("b", "IPRoyal-US")
+        && catalog.get(0).residential && !catalog.get(3).residential
+        && catalog.stream().allMatch(e -> e.source == null && e.proxy == null),
+        "damaged files, fake nodes and foreign dependencies skipped, metadata only");
+    List<String> fake = Arrays.asList("剩余流量：172.25 GB", "套餐到期：长期有效", "过滤掉14条线路",
+        "重置", "官网", "网址", "公告", "Traffic", "Expires");
+    List<String> mixed = new ArrayList<>(fake);
+    mixed.addAll(Arrays.asList("家庭", "HK 中转", "普通"));
+    check(ChainAdvisor.automaticEntries(mixed, Collections.singleton("家庭"))
+        .equals(Arrays.asList("HK 中转", "普通")), "automatic relay selection excludes information and home");
+    check(ChainAdvisor.sortForEntry(mixed).subList(3, mixed.size()).equals(fake)
+        && ChainAdvisor.sortForExit(mixed).subList(3, mixed.size()).equals(fake), "information ranks last");
+
+    Map<String, Object> prefs = new HashMap<>();
+    prefs.put("chain.a.enabled", true);
+    prefs.put("chain.a.strictNoFallback", true);
+    prefs.put("chain.a.entry", "IPRoyal-US");
+    prefs.put("chain.a.exitProfileId", "b");
+    prefs.put("chain.a.exitProxyName", "IPRoyal-US");
+    ProfileConfig.ChainConfig saved = Store.readChainConfig(prefs, "a");
+    ProfileConfig.ProfileExit choice = ProfileConfig.resolveProfileExit("b", "IPRoyal-US", foreign);
+    ProfileConfig.ChainConfig chain = saved.resolve(choice, null);
+    ProfileConfig.Rendered rendered = renderResidential(active, chain, Collections.emptyList(), "rule", true);
+    Map<String, Object> conf = ProfileConfig.mapping(rendered.yaml);
+    Map<String, Object> exit = chainMember(conf, "proxies", "链式落地 2");
+    check(rendered.isResidentialExit && rendered.residentialExitId.isEmpty() && rendered.residentialGuard
+        && "silent".equals(conf.get("log-level")) && ProfileConfig.list(conf.get("proxies")).size() == 3
+        && "home.example".equals(exit.get("server")) && "IPRoyal-US".equals(exit.get("dialer-proxy"))
+        && !rendered.yaml.contains("unused.invalid") && rendered.yaml.contains("001234567890123456789012345")
+        && rendered.yaml.contains("000007"), "same name resolves by source, only selected original transport injected");
+    check(ProfileConfig.list(conf.get("rules")).containsAll(ResidentialProxy.STUN_BLOCK_RULES)
+        && ProfileConfig.list(conf.get("rules")).contains("DOMAIN,gemini.google.com,链式落地 2")
+        && !rendered.yaml.contains("链式容灾")
+        && String.valueOf(chainMember(conf, "proxy-groups", "Auto").get("exclude-filter")).contains("链式落地 2")
+        && ProfileConfig.dict(conf.get("dns")).get("proxy-server-nameserver")
+            .equals(Collections.singletonList("https://1.1.1.1/dns-query")), "strict guard, bootstrap and exclusion");
+    String inline = "proxy-providers: {flat: {type: inline, payload: [{name: Flat, type: socks5,"
+        + " server: example.org, port: 80, password: 0009}]}}";
+    ProfileConfig.ChainConfig flat = saved.withProfileExit("b", "Flat")
+        .resolve(ProfileConfig.resolveProfileExit("b", "Flat", inline), null);
+    check(renderResidential(active, flat, Collections.emptyList(), "rule", true).yaml.contains("0009")
+        && ResidentialProxy.parseBatch(inline, null, null).nodes.get(0).password.equals("0009"),
+        "self-contained inline provider transport and YAML import");
+    String numeric = "proxies: [{name: 710, type: socks5, server: 127.0.0.1, port: 1080,"
+        + " username: True, password: null, udp: false}]";
+    ProfileConfig.ChainConfig numericChain = saved.withProfileExit("b", "710")
+        .resolve(ProfileConfig.resolveProfileExit("b", "710", numeric), null);
+    String numericYaml = renderResidential(active, numericChain, Collections.emptyList(), "rule", true).yaml;
+    Map<String, Object> numericProxy = chainMember(ProfileConfig.mapping(new BenchRoute("numeric").attach(numericYaml)),
+        "proxies", "链式落地 2");
+    check("True".equals(numericProxy.get("username")) && "null".equals(numericProxy.get("password"))
+        && Boolean.FALSE.equals(numericProxy.get("udp")) && Integer.valueOf(1080).equals(numericProxy.get("port")),
+        "numeric node names and text credentials survive runtime assembly with native transport types");
+    ResidentialProxy.Node numericHome = ResidentialProxy.parseBatch(numeric, null, null).nodes.get(0);
+    check("710".equals(numericHome.name) && "True".equals(numericHome.username) && "null".equals(numericHome.password),
+        "YAML paste keeps numeric names and ambiguous credentials");
+    ProfileConfig.ChainConfig transit = saved.withProfileExit("b", "Transit")
+        .resolve(ProfileConfig.resolveProfileExit("b", "Transit", foreign), null);
+    String transport = renderResidential(active, transit, Collections.emptyList(), "rule", true).yaml;
+    check(transport.contains("000123") && transport.contains("000000000077")
+        && !transport.contains("home.example"), "preserve nested transport scalar");
+    ProfileConfig.Rendered direct = ProfileConfig.renderProfile(active, false, false, "", Collections.emptyMap(),
+        "IPRoyal-US", Collections.emptySet(), "rule", false, "", "", null, "", true,
+        ProfileConfig.ChainConfig.DEFAULT.resolve(null, choice), "", true, true, true, Collections.emptyList(), true);
+    check(direct.yaml.contains("DOMAIN,gemini.google.com,跨配置落地") && direct.yaml.contains("000007")
+        && !direct.yaml.contains("dialer-proxy"), "direct cross-profile Gemini target");
+    check(ProfileConfig.resolveProfileExit("b", "IPRoyal-US", foreign.replace("IPRoyal-US", "renamed")) == null
+        && ProfileConfig.resolveProfileExit("b", "IPRoyal-US", foreign.replace("duplicate", "IPRoyal-US")) == null,
+        "removed or ambiguous source exit cannot be resolved");
+    for (ProfileConfig.ProfileExit missing : Arrays.asList(null, ProfileConfig.resolveProfileExit("c", "IPRoyal-US", foreign))) {
+      ProfileConfig.ChainConfig unresolved = saved.resolve(missing, null);
+      check(ProfileConfig.strictResidentialMissing(unresolved), "missing strict exit requests a blocking tunnel");
+      try {
+        renderResidential(active, unresolved, Collections.emptyList(), "rule", true);
+        throw new AssertionError("local namesake must never substitute for missing source");
+      } catch (IllegalArgumentException expected) {
+        check(ProfileConfig.PROFILE_EXIT_DELETED.equals(expected.getMessage()), "strict failure is redacted");
+      }
+    }
+    prefs.put("chain.a.strictNoFallback", false);
+    ProfileConfig.ChainConfig loose = Store.readChainConfig(prefs, "a").resolve(null, null);
+    check(!loose.enabled && renderResidential(active, loose, Collections.emptyList(), "rule", true)
+        .chainNodeName.isEmpty(), "non-strict missing exit disables chaining");
+    System.out.println("PASS: cross-profile exits, identity, strict deletion, YAML import and relay filtering.");
+    return new BenchRoute("cross-check").attach(rendered.yaml);
+  }
+
   private static String checkResidentialRuntime() throws Exception {
     String source = "transport: &hop {type: socks5, server: 192.0.2.21, port: 1080, password: 0007}\n"
         + "proxies:\n  - {name: Relay, <<: *hop}\n  - {name: Home, <<: *hop}\n"
@@ -1673,6 +1798,14 @@ public final class RouteChecks {
     }
     values.put("chain.airport.enabled", true);
     values.put("chain.airport.exit", "Home");
+    for (String key : Arrays.asList("strictForeign", "ordinaryForeign")) {
+      String prefix = "chain." + key + ".";
+      values.put(prefix + "enabled", true);
+      values.put(prefix + "exitProfileId", "foreign");
+      values.put(prefix + "exitProxyName", "Home 2");
+      values.put(prefix + "exit", "Home 2");
+      values.put(prefix + "strictNoFallback", key.equals("strictForeign"));
+    }
     android.content.SharedPreferences.Editor editor = (android.content.SharedPreferences.Editor)
         java.lang.reflect.Proxy.newProxyInstance(RouteChecks.class.getClassLoader(),
             new Class<?>[]{android.content.SharedPreferences.Editor.class}, (proxy, method, args) -> {
@@ -1702,6 +1835,20 @@ public final class RouteChecks {
       for (java.nio.file.Path file : Arrays.asList(active, stale, staleBackup, staleNew, unrelated))
         java.nio.file.Files.write(file, new byte[]{1});
       Store.deleteResidentialNode(prefs, home.id, ignored -> raw, root.toFile(), active.toFile());
+      check(Store.readChainConfig(values, "ordinaryForeign").enabled &&
+          "Home 2".equals(values.get("chain.strictForeign.exit")),
+          "independent deletion cannot take over a foreign namesake");
+      Store.updateSources(new HashMap<>(values), editor, "foreign", raw.replace("name: Home,", "name: Home 2,"));
+      check(Store.readChainConfig(values, "ordinaryForeign").enabled, "source refresh retains a present exit");
+      Store.updateSources(new HashMap<>(values), editor, "foreign", raw);
+      check(!Store.readChainConfig(values, "ordinaryForeign").enabled &&
+          ProfileConfig.strictResidentialMissing(Store.readChainConfig(values, "strictForeign")),
+          "source refresh without the node blocks strict and disables non-strict");
+      values.put("chain.ordinaryForeign.enabled", true);
+      Store.updateSources(new HashMap<>(values), editor, "foreign", null);
+      check(!Store.readChainConfig(values, "ordinaryForeign").enabled &&
+          ProfileConfig.strictResidentialMissing(Store.readChainConfig(values, "strictForeign")),
+          "deleting a source profile leaves a strict identity for fail-closed checks");
       List<ResidentialProxy.Node> kept = ResidentialProxy.deserializeList((String) values.get("residentialNodes"));
       check(kept.isEmpty(), "deletion removes the residential credentials from the catalog");
       for (String key : Arrays.asList("strictId", "strictName")) {

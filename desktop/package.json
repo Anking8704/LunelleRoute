@@ -1,7 +1,7 @@
 {
   "name": "lunelle-route-pc",
   "productName": "Lunelle Route",
-  "version": "1.3.8",
+  "version": "1.3.9",
   "description": "Lunelle Route desktop proxy client powered by Mihomo with Aurora Fjord 2.0 UI",
   "main": "electron/main.js",
   "type": "commonjs",

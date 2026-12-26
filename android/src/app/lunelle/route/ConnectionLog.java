@@ -35,6 +35,9 @@ final class ConnectionLog {
   private static final Pattern HOST_PORT_TOKEN =
       Pattern.compile("\\b[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9-]{2,})+:\\d{1,5}\\b");
   private static final Pattern SPACES = Pattern.compile("\\s+");
+  private static final int SANITIZE_CACHE_MAX = 256;
+  private static final java.util.concurrent.ConcurrentHashMap<String, String> SANITIZE_CACHE =
+      new java.util.concurrent.ConcurrentHashMap<>();
   private static final Set<String> AI_EXACT;
   private static final List<String> AI_SUFFIX;
 
@@ -332,27 +335,63 @@ final class ConnectionLog {
     return clip(host, MAX_HOST);
   }
 
-  private static String sanitizeLabel(String raw) {
-    if (raw == null || raw.isEmpty()) return "";
-    String text = URL_TOKEN.matcher(raw).replaceAll("代理地址");
-    text = QUERY_TOKEN.matcher(text).replaceAll("");
-    text = UUID_TOKEN.matcher(text).replaceAll("*");
-    text = HOST_PORT_TOKEN.matcher(text).replaceAll("*");
-    text = IPV6_LITERAL.matcher(IP_LITERAL.matcher(text).replaceAll("*")).replaceAll("*");
-    text = SPACES.matcher(text).replaceAll(" ").trim();
-    if (Store.legacyNote(text)) return "代理节点";
-    // Also scrub nested bracket segments like `Group[legacyName]`.
-    int open = text.indexOf('['), close = text.lastIndexOf(']');
-    if (open >= 0 && close > open + 1) {
-      String outer = text.substring(0, open).trim();
-      String inner = text.substring(open + 1, close).trim();
-      boolean outerLegacy = Store.legacyNote(outer);
-      boolean innerLegacy = Store.legacyNote(inner);
-      if (outerLegacy || innerLegacy) {
-        text = (outerLegacy ? "代理组" : outer) + "[" + (innerLegacy ? "代理节点" : inner) + "]";
+  private static boolean hasWhitespaceRun(String s) {
+    int len = s.length();
+    if (len > 0 && (s.charAt(0) <= ' ' || s.charAt(len - 1) <= ' ')) return true;
+    boolean prevSpace = false;
+    for (int i = 0; i < len; i++) {
+      char c = s.charAt(i);
+      if (c <= ' ') {
+        if (c != ' ' || prevSpace) return true;
+        prevSpace = true;
+      } else {
+        prevSpace = false;
       }
     }
-    return clip(text, MAX_TEXT);
+    return false;
+  }
+
+  private static boolean hasDigit(String s) {
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c >= '0' && c <= '9') return true;
+    }
+    return false;
+  }
+
+  private static String sanitizeLabel(String raw) {
+    if (raw == null || raw.isEmpty()) return "";
+    String cached = SANITIZE_CACHE.get(raw);
+    if (cached != null) return cached;
+    String text = raw;
+    if (text.indexOf("://") >= 0) text = URL_TOKEN.matcher(text).replaceAll("代理地址");
+    if (text.indexOf('?') >= 0) text = QUERY_TOKEN.matcher(text).replaceAll("");
+    if (text.length() >= 36 && text.indexOf('-') >= 0) text = UUID_TOKEN.matcher(text).replaceAll("*");
+    boolean colon = text.indexOf(':') >= 0;
+    if (colon && text.indexOf('.') >= 0) text = HOST_PORT_TOKEN.matcher(text).replaceAll("*");
+    if (hasDigit(text) && text.indexOf('.') >= 0) text = IP_LITERAL.matcher(text).replaceAll("*");
+    if (colon) text = IPV6_LITERAL.matcher(text).replaceAll("*");
+    if (hasWhitespaceRun(text)) text = SPACES.matcher(text).replaceAll(" ").trim();
+    if (Store.legacyNote(text)) text = "代理节点";
+    else {
+      // Also scrub nested bracket segments like `Group[legacyName]`.
+      int open = text.indexOf('['), close = text.lastIndexOf(']');
+      if (open >= 0 && close > open + 1) {
+        String outer = text.substring(0, open).trim();
+        String inner = text.substring(open + 1, close).trim();
+        boolean outerLegacy = Store.legacyNote(outer);
+        boolean innerLegacy = Store.legacyNote(inner);
+        if (outerLegacy || innerLegacy) {
+          text = (outerLegacy ? "代理组" : outer) + "[" + (innerLegacy ? "代理节点" : inner) + "]";
+        }
+      }
+    }
+    String result = clip(text, MAX_TEXT);
+    if (raw.length() <= MAX_TEXT) {
+      if (SANITIZE_CACHE.size() >= SANITIZE_CACHE_MAX) SANITIZE_CACHE.clear();
+      SANITIZE_CACHE.put(raw, result);
+    }
+    return result;
   }
 
   private static String portOf(String value) {

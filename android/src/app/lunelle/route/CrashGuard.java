@@ -34,7 +34,7 @@ final class CrashGuard {
         Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0
             ? Build.SUPPORTED_ABIS[0]
             : "unknown";
-    pw.println("Lunelle Route 1.3.1 Crash Report");
+    pw.println("Lunelle Route 1.3.6 Crash Report");
     pw.println("Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ") / " + abi);
     pw.println("Device: " + Build.MANUFACTURER + " " + Build.MODEL);
     pw.println("Thread: " + (thread != null ? thread.getName() : "unknown"));

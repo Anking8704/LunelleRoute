@@ -1,5 +1,6 @@
 /* ==========================================================================
    Aurora Fjord 2.0 Smooth Bezier Real-Time Speed Chart (HiDPI Canvas)
+   Zero-reflow cached palette, ring buffers & gradient cache
    ========================================================================== */
 
 (function initSpeedChartModule() {
@@ -17,27 +18,57 @@
     constructor(canvas) {
       this.canvas = canvas;
       this.ctx = canvas ? canvas.getContext('2d') : null;
-      this.down = new Array(MAX_POINTS).fill(0);
-      this.up = new Array(MAX_POINTS).fill(0);
+      this.down = new Float64Array(MAX_POINTS);
+      this.up = new Float64Array(MAX_POINTS);
+      this.head = 0; // Index of oldest slot in circular ring buffer
+      this.xs = new Float32Array(MAX_POINTS);
+      this.ys = new Float32Array(MAX_POINTS);
       this.rafId = null;
       this.resizeObserver = null;
+      this.cssWidth = 0;
+      this.cssHeight = 0;
+      this.palette = null;
+      this.gradKey = '';
+      this.downGrad = null;
+      this.upGrad = null;
+
+      this.refreshTheme();
 
       if (this.canvas && typeof ResizeObserver !== 'undefined') {
-        this.resizeObserver = new ResizeObserver(() => this.scheduleDraw());
+        this.resizeObserver = new ResizeObserver((entries) => {
+          const entry = entries[0];
+          if (entry?.contentRect) {
+            this.cssWidth = Math.floor(entry.contentRect.width);
+            this.cssHeight = Math.floor(entry.contentRect.height);
+          }
+          if (this.cssWidth > 0 && this.cssHeight > 0) this.scheduleDraw();
+        });
         this.resizeObserver.observe(this.canvas);
       }
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) this.scheduleDraw();
+        if (!document.hidden && this.cssWidth > 0 && this.cssHeight > 0) this.scheduleDraw();
       });
       this.scheduleDraw();
     }
 
+    refreshTheme() {
+      const cs = getComputedStyle(document.documentElement);
+      this.palette = {
+        downColor: cs.getPropertyValue('--aurora-down').trim() || '#1d4ed8',
+        downFill: cs.getPropertyValue('--aurora-down-fill').trim() || 'rgba(37,99,235,0.22)',
+        upColor: cs.getPropertyValue('--aurora-up').trim() || '#7c3aed',
+        upFill: cs.getPropertyValue('--aurora-up-fill').trim() || 'rgba(124,58,237,0.18)',
+        gridColor: cs.getPropertyValue('--chart-grid').trim() || 'rgba(100,116,139,0.16)',
+        labelColor: cs.getPropertyValue('--chart-label').trim() || 'rgba(71,91,116,0.78)',
+      };
+      this.gradKey = '';
+    }
+
     push(downBps, upBps) {
-      this.down.push(Math.max(0, Number(downBps) || 0));
-      this.up.push(Math.max(0, Number(upBps) || 0));
-      if (this.down.length > MAX_POINTS) this.down.shift();
-      if (this.up.length > MAX_POINTS) this.up.shift();
-      if (!document.hidden) {
+      this.down[this.head] = Math.max(0, Number(downBps) || 0);
+      this.up[this.head] = Math.max(0, Number(upBps) || 0);
+      this.head = (this.head + 1) % MAX_POINTS;
+      if (!document.hidden && this.cssWidth > 0 && this.cssHeight > 0) {
         this.scheduleDraw();
       }
     }
@@ -45,6 +76,7 @@
     reset() {
       this.down.fill(0);
       this.up.fill(0);
+      this.head = 0;
       this.scheduleDraw();
     }
 
@@ -57,30 +89,26 @@
     }
 
     draw() {
-      if (!this.canvas || !this.ctx) return;
-      const rect = this.canvas.getBoundingClientRect();
-      const width = Math.max(120, Math.floor(rect.width));
-      const height = Math.max(80, Math.floor(rect.height));
+      if (!this.canvas || !this.ctx || document.hidden) return;
+      if (this.cssWidth <= 0 || this.cssHeight <= 0) {
+        const rect = this.canvas.getBoundingClientRect();
+        this.cssWidth = Math.floor(rect.width);
+        this.cssHeight = Math.floor(rect.height);
+        if (this.cssWidth <= 0 || this.cssHeight <= 0) return;
+      }
+      const width = Math.max(120, this.cssWidth);
+      const height = Math.max(80, this.cssHeight);
       const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
 
-      if (this.canvas.width !== Math.round(width * dpr) || this.canvas.height !== Math.round(height * dpr)) {
-        this.canvas.width = Math.round(width * dpr);
-        this.canvas.height = Math.round(height * dpr);
+      const pixelW = Math.round(width * dpr);
+      const pixelH = Math.round(height * dpr);
+      if (this.canvas.width !== pixelW || this.canvas.height !== pixelH) {
+        this.canvas.width = pixelW;
+        this.canvas.height = pixelH;
       }
 
       const ctx = this.ctx;
-      ctx.save();
-      ctx.scale(dpr, dpr);
-      ctx.clearRect(0, 0, width, height);
-
-      const cs = getComputedStyle(document.documentElement);
-      const downColor = cs.getPropertyValue('--aurora-down').trim() || '#1d4ed8';
-      const downFill = cs.getPropertyValue('--aurora-down-fill').trim() || 'rgba(37,99,235,0.22)';
-      const upColor = cs.getPropertyValue('--aurora-up').trim() || '#7c3aed';
-      const upFill = cs.getPropertyValue('--aurora-up-fill').trim() || 'rgba(124,58,237,0.18)';
-      const gridColor = cs.getPropertyValue('--chart-grid').trim() || 'rgba(100,116,139,0.16)';
-      const labelColor = cs.getPropertyValue('--chart-label').trim() || 'rgba(71,91,116,0.78)';
-
+      const p = this.palette;
       const padTop = 16;
       const padBottom = 10;
       const padLeft = 8;
@@ -89,69 +117,78 @@
       const plotH = Math.max(10, height - padTop - padBottom);
       const baseline = padTop + plotH;
 
+      const gradKey = `${baseline}|${p.downFill}|${p.upFill}`;
+      if (this.gradKey !== gradKey) {
+        this.gradKey = gradKey;
+        this.downGrad = ctx.createLinearGradient(0, padTop, 0, baseline);
+        this.downGrad.addColorStop(0, p.downFill);
+        this.downGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        this.upGrad = ctx.createLinearGradient(0, padTop, 0, baseline);
+        this.upGrad.addColorStop(0, p.upFill);
+        this.upGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      }
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, width, height);
+
       let peak = 1024;
       for (let i = 0; i < MAX_POINTS; i += 1) {
         if (this.down[i] > peak) peak = this.down[i];
         if (this.up[i] > peak) peak = this.up[i];
       }
-      // Smooth ceiling headroom
       const ceiling = peak * 1.18;
 
       // Dashed horizontal gridlines
       ctx.save();
-      ctx.strokeStyle = gridColor;
+      ctx.strokeStyle = p.gridColor;
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 4]);
+      ctx.beginPath();
       for (let step = 0; step <= 3; step += 1) {
         const y = padTop + (plotH * step) / 3;
-        ctx.beginPath();
         ctx.moveTo(padLeft, y);
         ctx.lineTo(width - padRight, y);
-        ctx.stroke();
       }
+      ctx.stroke();
       ctx.restore();
 
       // Peak scale label
-      ctx.save();
       ctx.font = '600 10.5px "Segoe UI Variable Text", system-ui, sans-serif';
-      ctx.fillStyle = labelColor;
+      ctx.fillStyle = p.labelColor;
       ctx.textAlign = 'right';
       ctx.fillText(`峰值 ${formatRateShort(peak)}`, width - padRight - 2, 11);
-      ctx.restore();
 
-      // Helper to trace smooth cubic Bezier path
-      const drawSeries = (series, strokeColor, fillColor) => {
-        const pts = series.map((val, idx) => {
-          const x = padLeft + (plotW * idx) / (MAX_POINTS - 1);
-          const ratio = Math.min(1, Math.max(0, val / ceiling));
-          const y = baseline - ratio * plotH;
-          return { x, y };
-        });
+      const xStep = plotW / (MAX_POINTS - 1);
+      const xs = this.xs;
+      const ys = this.ys;
+      for (let i = 0; i < MAX_POINTS; i += 1) xs[i] = padLeft + xStep * i;
 
-        const buildCurve = () => {
+      const drawSeries = (series, strokeColor, fillGrad) => {
+        const head = this.head;
+        for (let i = 0; i < MAX_POINTS; i += 1) {
+          const val = series[(head + i) % MAX_POINTS];
+          const ratio = val >= ceiling ? 1 : val <= 0 ? 0 : val / ceiling;
+          ys[i] = baseline - ratio * plotH;
+        }
+
+        const traceCurve = () => {
           ctx.beginPath();
-          ctx.moveTo(pts[0].x, pts[0].y);
-          for (let i = 0; i < pts.length - 1; i += 1) {
-            const p0 = pts[i];
-            const p1 = pts[i + 1];
-            const midX = (p0.x + p1.x) / 2;
-            ctx.bezierCurveTo(midX, p0.y, midX, p1.y, p1.x, p1.y);
+          ctx.moveTo(xs[0], ys[0]);
+          for (let i = 0; i < MAX_POINTS - 1; i += 1) {
+            const midX = (xs[i] + xs[i + 1]) * 0.5;
+            ctx.bezierCurveTo(midX, ys[i], midX, ys[i + 1], xs[i + 1], ys[i + 1]);
           }
         };
 
-        // Gradient fill
-        buildCurve();
-        ctx.lineTo(pts[pts.length - 1].x, baseline);
-        ctx.lineTo(pts[0].x, baseline);
+        traceCurve();
+        ctx.lineTo(xs[MAX_POINTS - 1], baseline);
+        ctx.lineTo(xs[0], baseline);
         ctx.closePath();
-        const grad = ctx.createLinearGradient(0, padTop, 0, baseline);
-        grad.addColorStop(0, fillColor);
-        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = grad;
+        ctx.fillStyle = fillGrad;
         ctx.fill();
 
-        // Smooth stroke
-        buildCurve();
+        traceCurve();
         ctx.strokeStyle = strokeColor;
         ctx.lineWidth = 2.1;
         ctx.lineJoin = 'round';
@@ -159,8 +196,8 @@
         ctx.stroke();
       };
 
-      drawSeries(this.up, upColor, upFill);
-      drawSeries(this.down, downColor, downFill);
+      drawSeries(this.up, p.upColor, this.upGrad);
+      drawSeries(this.down, p.downColor, this.downGrad);
 
       ctx.restore();
     }

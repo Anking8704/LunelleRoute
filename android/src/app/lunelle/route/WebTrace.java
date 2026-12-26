@@ -28,15 +28,18 @@ final class WebTrace {
     return problem;
   }
 
-  synchronized void begin(int id) {
-    clear();
-    generation = id;
-    hosts.add("www.gstatic.com");
-    started = System.nanoTime();
-    until = started + TimeUnit.SECONDS.toNanos(25);
+  void begin(int id) {
+    synchronized (this) {
+      resetState();
+      generation = id;
+      hosts.add("www.gstatic.com");
+      started = System.nanoTime();
+      until = started + TimeUnit.SECONDS.toNanos(25);
+    }
+    RouteEvents.syncNativeGate();
   }
 
-  synchronized void clear() {
+  private void resetState() {
     generation = 0;
     until = 0;
     ports.clear();
@@ -45,8 +48,18 @@ final class WebTrace {
     problem = "";
   }
 
-  synchronized void finish(int id) {
-    if (generation == id) until = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+  void clear() {
+    synchronized (this) {
+      resetState();
+    }
+    RouteEvents.syncNativeGate();
+  }
+
+  void finish(int id) {
+    synchronized (this) {
+      if (generation == id) until = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+    }
+    RouteEvents.syncNativeGate();
   }
 
   synchronized boolean listening() {

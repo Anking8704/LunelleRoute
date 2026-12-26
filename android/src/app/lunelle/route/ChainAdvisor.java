@@ -78,8 +78,29 @@ final class ChainAdvisor {
     for (String word : words) terms.add(new Term(word, weight));
   }
 
+  private static final Pattern INFO = Pattern.compile(
+      "剩余流量|流量剩余|套餐到期|到期时间|过期时间|过滤掉|重置|官网|网址|公告|traffic|expir(?:e|y|ation)|reset\\s*date",
+      Pattern.CASE_INSENSITIVE);
+  private static final Pattern HOME = Pattern.compile(
+      "住宅|家宽|双线ISP|IPRoyal|residential|(?:^|[^a-z])ISP(?![a-z])", Pattern.CASE_INSENSITIVE);
+
+  static boolean isInformation(String name) {
+    return name != null && INFO.matcher(name).find();
+  }
+
+  static boolean isResidential(String name, String type) {
+    return ResidentialProxy.PROTOCOLS.contains(type) || HOME.matcher(name).find();
+  }
+
+  static List<String> automaticEntries(Collection<String> local, Set<String> excluded) {
+    List<String> candidates = new ArrayList<>();
+    for (String name : local)
+      if (name != null && !isInformation(name) && !excluded.contains(name)) candidates.add(name);
+    return sortForEntry(candidates);
+  }
+
   static String recommendRole(String nodeName) {
-    if (nodeName == null) return ROLE_NONE;
+    if (nodeName == null || isInformation(nodeName)) return ROLE_NONE;
     String name = nodeName.toLowerCase(Locale.ROOT);
     if (name.trim().isEmpty()) return ROLE_NONE;
     int entry = score(name, ENTRY_TERMS), exit = score(name, EXIT_TERMS);
@@ -112,13 +133,14 @@ final class ChainAdvisor {
   }
 
   private static List<String> rank(Collection<String> names, String role) {
-    List<String> first = new ArrayList<>(), rest = new ArrayList<>();
+    List<String> first = new ArrayList<>(), rest = new ArrayList<>(), info = new ArrayList<>();
     if (names != null)
       for (String name : names) {
         if (name == null) continue;
-        (role.equals(recommendRole(name)) ? first : rest).add(name);
+        (isInformation(name) ? info : role.equals(recommendRole(name)) ? first : rest).add(name);
       }
     first.addAll(rest);
+    first.addAll(info);
     return Collections.unmodifiableList(first);
   }
 

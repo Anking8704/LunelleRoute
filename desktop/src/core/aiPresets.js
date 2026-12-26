@@ -213,7 +213,13 @@ function score(name, terms) {
   return total;
 }
 
+const information = /剩余流量|流量剩余|套餐到期|到期时间|过期时间|过滤掉|重置|官网|网址|公告|traffic|expir(?:e|y|ation)|reset\s*date/i;
+const isInformationNode = name => typeof name === 'string' && information.test(name);
+const isResidentialProxy = node => ['socks5', 'http', 'https'].includes(node?.type) ||
+  /住宅|家宽|双线ISP|IPRoyal|residential|(?:^|[^a-z])ISP(?![a-z])/i.test(node?.name ?? '');
+
 function recommendChainRole(nodeName) {
+  if (isInformationNode(nodeName)) return '';
   if (typeof nodeName !== 'string') return '';
   const name = nodeName.toLowerCase();
   if (!name.trim()) return '';
@@ -232,5 +238,5 @@ module.exports = {
   normalizeCustomDomains,
   buildAiChainRules,
   buildAntigravityRules,
-  recommendChainRole,
+  recommendChainRole, isInformationNode, isResidentialProxy,
 };

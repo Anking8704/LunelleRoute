@@ -2,8 +2,10 @@
 
 const yaml = require('js-yaml');
 const { isIP } = require('node:net');
-const { DEFAULT_CHAIN, createChainGraph, resolveResidential, defaultRouteTarget, uniqueName } = require('./chainProxy');
+const { DEFAULT_CHAIN, chainSchema, createChainGraph, resolveResidential, defaultRouteTarget, uniqueName,
+  findProfileExit, directProfileProxy, MISSING_PROFILE_EXIT } = require('./chainProxy');
 const { STUN_BLOCK_RULES } = require('./residentialProxy');
+const STUN_BLOCK_SET = new Set(STUN_BLOCK_RULES);
 const { buildAiChainRules, buildAntigravityRules } = require('./aiPresets');
 const TUN_STACKS = Object.freeze(['mixed', 'gvisor', 'system']);
 const DEFAULT_DNS = 'nameserver:\n  - https://dns.alidns.com/dns-query\n  - https://doh.pub/dns-query\ndefault-nameserver:\n  - 223.5.5.5\n  - 119.29.29.29\nenhanced-mode: fake-ip\n';
@@ -40,7 +42,9 @@ const dumpOptions = { schema, lineWidth: -1 };
 
 function loadMap(text, options) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > 8 * 1024 * 1024) throw Error('配置须为 8 MiB 以内的 YAML。');
-  const value = yaml.load(text, { schema, ...options });
+  let value;
+  try { value = yaml.load(text, { schema, ...options }); }
+  catch { throw Error('YAML 格式无效，请检查缩进和引号。'); }
   if (!mapping(value)) throw Error('需要 YAML 键值配置。');
   return value;
 }
@@ -176,7 +180,8 @@ function exposeChain(conf, chain, upstream) {
   const extra = [];
   let exposed = false;
   const groups = list(conf['proxy-groups']).map(g => {
-    const inject = scope === 'select' && !g.hidden || scope === 'all' && g.name === 'GLOBAL';
+    const automatic = g['include-all'] || g['include-all-proxies'];
+    const inject = scope === 'select' && !g.hidden && !automatic || scope === 'all' && g.name === 'GLOBAL';
     if (!inject || g.type !== 'select' || upstream.has(g.name)) return excludeSynthetic(g, [chainName]);
     exposed = true;
     const members = [...list(g.proxies)];
@@ -196,19 +201,24 @@ function exposeChain(conf, chain, upstream) {
 
 function prioritize(original, block, target, customRules = null, residentialGuard = false) {
   const rejects = [], rest = [];
+  const rejectSet = new Set();
   let reachable = true;
   for (const rawRule of original) {
     const rule = normalizeTerminal(rawRule);
-    if (residentialGuard && STUN_BLOCK_RULES.includes(rule)) continue;
+    if (residentialGuard && STUN_BLOCK_SET.has(rule)) continue;
     const { type, action } = ruleParts(rule);
     if (type === 'MATCH' || type === 'FINAL') reachable = false;
-    if (reachable && type !== 'SUB-RULE' && (action === 'REJECT' || action === 'REJECT-DROP')) rejects.push(rule);
-    else rest.push(rule);
+    if (reachable && type !== 'SUB-RULE' && (action === 'REJECT' || action === 'REJECT-DROP')) {
+      rejects.push(rule);
+      rejectSet.add(rule);
+    } else rest.push(rule);
   }
-  if (block && !rejects.includes(QUIC)) rejects.push(QUIC);
-  if (residentialGuard) rejects.push(...STUN_BLOCK_RULES);
+  if (block && !rejectSet.has(QUIC)) { rejects.push(QUIC); rejectSet.add(QUIC); }
+  if (residentialGuard) {
+    for (const stunRule of STUN_BLOCK_RULES) { rejects.push(stunRule); rejectSet.add(stunRule); }
+  }
   if (Array.isArray(customRules) && customRules.length) {
-    for (const r of customRules) if (!rejects.includes(r)) rejects.push(r);
+    for (const r of customRules) if (!rejectSet.has(r)) { rejects.push(r); rejectSet.add(r); }
   } else if (target) {
     for (const host of GEMINI) rejects.push('DOMAIN,' + host + ',' + target);
   }
@@ -222,7 +232,8 @@ function readSource(raw) {
   const starts = [], lastChild = [], outer = [], inner = [];
   const aliases = new WeakSet(), sequences = new WeakMap();
   const source = raw.replace(/^\uFEFF/, '');
-  const original = loadMap(source, { listener(event, state) {
+  const hasAnchors = /(?:^|[\s,{[:])&[A-Za-z0-9_-]/.test(source);
+  const original = loadMap(source, { schema: chainSchema, listener(event, state) {
     if (event === 'open') {
       starts[depth] = state.position;
       lastChild[depth] = null;
@@ -247,7 +258,7 @@ function readSource(raw) {
     const [k, v] = [fields[i], fields[i + 1]];
     keys.push({ key: k.value, start: k.start, keyEnd: k.end, valueEnd: v.end, kind: v.kind, lastItemEnd: v.lastItemEnd });
   }
-  return { source, keys, end, original, flow, aliases, sequences };
+  return { source, keys, end, original, flow, aliases, sequences, hasAnchors };
 }
 
 function appendNodes(source, field, stop, nodes) {
@@ -267,7 +278,35 @@ function appendNodes(source, field, stop, nodes) {
   return null;
 }
 
-function emitRuntime({ source, keys, end, original, flow, aliases, sequences }, conf, changed, nodes) {
+const SAFE_PLAIN_RULE = /^[A-Z][A-Z0-9-]*,[A-Za-z0-9._()\/,+*\u4e00-\u9fff-]+$/;
+
+function dumpRulesFast(rules) {
+  if (!rules.length) return 'rules: []\n';
+  const lines = new Array(rules.length + 1);
+  lines[0] = 'rules:';
+  for (let i = 0; i < rules.length; i++) {
+    const r = rules[i];
+    if (typeof r === 'string' && SAFE_PLAIN_RULE.test(r)) {
+      lines[i + 1] = '  - ' + r;
+    } else {
+      lines[i + 1] = yaml.dump([r], dumpOptions).trimEnd().replace(/^/gm, '  ');
+    }
+  }
+  return lines.join('\n') + '\n';
+}
+
+function dumpPatch(patch) {
+  if (!Object.hasOwn(patch, 'rules') || !Array.isArray(patch.rules)) {
+    return yaml.dump(patch, dumpOptions);
+  }
+  const rules = patch.rules;
+  const rest = { ...patch };
+  delete rest.rules;
+  const head = Object.keys(rest).length ? yaml.dump(rest, dumpOptions) : '';
+  return head + dumpRulesFast(rules);
+}
+
+function emitRuntime({ source, keys, end, original, flow, aliases, sequences, hasAnchors }, conf, changed, nodes) {
   const patch = Object.fromEntries([...changed].filter(k => Object.hasOwn(conf, k)).map(k => [k, conf[k]]));
   const merged = keys.some(k => k.key === '<<');
   // An inherited listener or other stripped field must never reappear via a merge.
@@ -288,7 +327,7 @@ function emitRuntime({ source, keys, end, original, flow, aliases, sequences }, 
       return changed.has(field.key) ? '' : source.slice(field.start, stop);
     });
     const kept = parts.filter(part => part !== '').join(flow ? '\n' : '');
-    let result = kept + (kept.endsWith('\n') ? '' : '\n') + yaml.dump(patch, dumpOptions);
+    let result = kept + (kept.endsWith('\n') ? '' : '\n') + dumpPatch(patch);
     if (detach) {
       const span = sequences.get(original.proxies);
       const value = span && appendNodes(source, span, span.valueEnd, nodes);
@@ -296,7 +335,9 @@ function emitRuntime({ source, keys, end, original, flow, aliases, sequences }, 
       else parts.push(null);
     }
     // A subscription may use an alias to an anchor declared in a replaced field.
+    // Skip re-parsing the entire rendered YAML on the common anchor-free block path.
     if (!parts.includes(null)) {
+      if (!hasAnchors && !flow && !merged && !detach) return result;
       try { loadMap(result); return result; } catch { /* Serialize the resolved graph below. */ }
     }
   }
@@ -321,7 +362,13 @@ function emitRuntime({ source, keys, end, original, flow, aliases, sequences }, 
 
 const MISSING_EXIT_ERROR = '当前严格防串 IP 链路的住宅落地已被删除，为防止流量串回机房 IP 已阻断连接；请重新选择住宅落地或关闭防串 IP 严格模式。';
 
-function assertResidentialExit(chain, nodes) {
+function assertResidentialExit(chain, nodes, crossProfileExits = []) {
+  if (chain?.exitProfileId) {
+    if (chain.enabled && chain.strictNoFallback && !findProfileExit(crossProfileExits, chain)) {
+      throw Object.assign(Error('防串 IP 严格模式已阻断连接。' + MISSING_PROFILE_EXIT), { code: 'MISSING_PROFILE_EXIT' });
+    }
+    return;
+  }
   if (chain?.enabled && chain.strictNoFallback &&
       (chain.missingExit || (chain.exitResidentialId && !nodes.some(node => node.id === chain.exitResidentialId)))) {
     throw Object.assign(Error(MISSING_EXIT_ERROR), { code: 'MISSING_RESIDENTIAL_EXIT' });
@@ -329,12 +376,15 @@ function assertResidentialExit(chain, nodes) {
 }
 
 function renderRuntimeConfig({ rawYaml, settings = {}, mixedPort, controllerAddr, controllerSecret,
-  geminiTarget = '', dnsTarget = '', dohRuntimeUrls = [], tunEnabled = false, chainConfig = {}, probeNodes = [], residentialNodes = [], chainProbePort = 0 }) {
-  assertResidentialExit(chainConfig, residentialNodes);
+  geminiTarget = '', dnsTarget = '', dohRuntimeUrls = [], tunEnabled = false, chainConfig = {}, probeNodes = [], residentialNodes = [], crossProfileExits = [], chainProbePort = 0 }) {
+  assertResidentialExit(chainConfig, residentialNodes, crossProfileExits);
+  const missingExternal = chainConfig.exitProfileId && !findProfileExit(crossProfileExits, chainConfig);
+  if (missingExternal) chainConfig = { ...chainConfig, enabled: false, exit: '' };
   const document = readSource(rawYaml);
   const original = document.original;
-  const graph = chainConfig.enabled ? createChainGraph(rawYaml, { residentialNodes }) : null;
-  const residential = graph?.residential ?? resolveResidential(rawYaml, residentialNodes, original);
+  const residential = resolveResidential(rawYaml, residentialNodes, original);
+  const graph = chainConfig.enabled || geminiTarget?.exitProfileId
+    ? createChainGraph(rawYaml, { residentialNodes, crossProfileExits, doc: original, residential }) : null;
   const residentialNames = residential.nodes.map(p => p.name);
   const conf = withDefaultRoute({ ...original });
   const changed = new Set(['rules', 'dns', 'tun', 'allow-lan', 'mixed-port', 'external-controller', 'secret', 'log-level', 'ipv6', 'mode',
@@ -353,12 +403,22 @@ function renderRuntimeConfig({ rawYaml, settings = {}, mixedPort, controllerAddr
   if (!['rule', 'global', 'direct'].includes(mode)) throw Error('未知代理模式。');
   const choices = [...targets(conf), ...residentialNames];
   const { enabled, entry, scope, optimizeMux, failover = false, aiPresets, customDomains } = { ...DEFAULT_CHAIN, ...chainConfig };
-  const exit = residential.nameMap.get(chainConfig.exitResidentialId) ?? chainConfig.exit ?? '';
+  const exit = chainConfig.exitProfileId && !missingExternal ? chainConfig.exitProxyName
+    : residential.nameMap.get(chainConfig.exitResidentialId) ?? chainConfig.exit ?? '';
+  const directGemini = geminiTarget?.exitProfileId && mode === 'rule' && !(enabled && scope === 'gemini');
+  const privateRuntime = Boolean(residentialNames.length || probeNodes.length || (enabled && chainConfig.exitProfileId) || directGemini);
   const strictNoFallback = chainConfig.strictNoFallback === true;
-  const residentialGuardActive = mode !== 'direct' && settings.residentialGuard !== false && Boolean(enabled || residentialNames.length);
+  const residentialGuardActive = mode !== 'direct' && settings.residentialGuard !== false && Boolean(enabled || residentialNames.length || directGemini);
   const chain = { enabled, entry, exit, scope, failover: Boolean(failover), strictNoFallback, failoverActive: false,
     isResidentialExit: false, chainName: '', effectiveTarget: '', failoverGroup: '', warnings: [] };
   const nodes = [...residential.nodes, ...probeNodes];
+  if (missingExternal) chain.warnings.push(MISSING_PROFILE_EXIT);
+  if (directGemini) {
+    const target = directProfileProxy(crossProfileExits, geminiTarget, [...graph.reservedNames, ...choices, ...probeNodes.map(p => p.name)]);
+    nodes.push(target);
+    choices.push(target.name);
+    geminiTarget = target.name;
+  } else if (typeof geminiTarget !== 'string') geminiTarget = '';
   const local = enabled && scope === 'all' ? localPolicies(conf) : null;
   let aiChainRules = null;
   if (nodes.length && list(conf['proxy-groups']).some(g => g['include-all'] || g['include-all-proxies'])) {
@@ -369,7 +429,8 @@ function renderRuntimeConfig({ rawYaml, settings = {}, mixedPort, controllerAddr
   if (enabled) {
     if (!['gemini', 'all', 'select'].includes(scope)) throw Error('无效的链式代理范围。');
     const { chainName, proxyNode, warnings, isResidentialExit, supportsUdp } = graph.build({
-      entry, exit, optimizeMux, strictNoFallback, failover, ipv6, takenNames: [...choices, ...probeNodes.map(p => p.name)],
+      entry, exit, exitProfileId: chainConfig.exitProfileId, exitProxyName: chainConfig.exitProxyName,
+      optimizeMux, strictNoFallback, failover, ipv6, takenNames: [...choices, ...probeNodes.map(p => p.name)],
     });
     nodes.push(proxyNode);
     const entryDeps = graph.dependenciesOf(entry);
@@ -440,7 +501,7 @@ function renderRuntimeConfig({ rawYaml, settings = {}, mixedPort, controllerAddr
     (blockChainUdp && scope !== 'select'));
   const runtimeMode = guardedGlobal ? 'rule' : mode;
   Object.assign(conf, { mode: runtimeMode, 'mixed-port': mixedPort, 'external-controller': controllerAddr, secret: controllerSecret,
-    'allow-lan': false, 'log-level': 'info', ipv6, dns, 'tcp-concurrent': tcpConcurrent, 'unified-delay': unifiedDelay,
+    'allow-lan': false, 'log-level': privateRuntime ? 'silent' : 'info', ipv6, dns, 'tcp-concurrent': tcpConcurrent, 'unified-delay': unifiedDelay,
     'keep-alive-idle': 15, 'keep-alive-interval': 15, 'find-process-mode': 'strict' });
   const normalizedRules = list(conf.rules).map(normalizeTerminal);
   if (runtimeMode === 'rule') {
@@ -509,17 +570,25 @@ function renderRuntimeConfig({ rawYaml, settings = {}, mixedPort, controllerAddr
   } else delete conf.tun;
   return { yaml: emitRuntime(document, conf, changed, nodes), appliedSummary: {
     mode, guardedGlobal, ipv6, privacyDns, tunEnabled, tunStack, tcpConcurrent, unifiedDelay, dnsHijackActive, antigravityPreset: Boolean(antigravityPreset), chain,
-    residentialCount: residential.nodes.length, residentialGuardActive,
+    residentialCount: residential.nodes.length, residentialGuardActive, privateRuntime,
     blockQuic: runtimeMode === 'rule' && blockQuic,
     geminiRuleCount: runtimeMode === 'rule' && geminiTarget
       ? (aiChainRules ? aiChainRules.length : (antigravityPreset ? GEMINI.length + buildAntigravityRules(geminiTarget).length : GEMINI.length))
       : 0 } };
 }
 
-function extractTargets(rawYaml, { residentialNodes = [] } = {}) {
-  const doc = loadMap(rawYaml);
+function extractTargets(rawYaml, { residentialNodes = [], doc: preParsedDoc } = {}) {
+  const doc = preParsedDoc ?? loadMap(rawYaml, { schema: chainSchema });
   const names = resolveResidential(rawYaml, residentialNodes, doc).nodes.map(p => p.name);
-  return [...targets(withDefaultRoute(doc)), ...names];
+  return [...targets(withDefaultRoute({ ...doc })), ...names];
+}
+
+function inspectActiveProfile(rawYaml, { residentialNodes = [], crossProfileExits = [] } = {}) {
+  const doc = loadMap(rawYaml, { schema: chainSchema });
+  const residential = resolveResidential(rawYaml, residentialNodes, doc);
+  const targetList = [...targets(withDefaultRoute({ ...doc })), ...residential.nodes.map(p => p.name)];
+  const catalog = createChainGraph(rawYaml, { residentialNodes, crossProfileExits, doc, residential }).catalog();
+  return { targets: targetList, catalog };
 }
 
 function validateTarget(rawYaml, kind, target, options) {
@@ -542,5 +611,5 @@ function extractSelectableTargets(rawYaml, kind = 'gemini', options) {
 }
 
 module.exports = { assertResidentialExit, DEFAULT_DNS, TUN_STACKS, validateProfile, validateDnsOverride, validateTarget,
-  extractTargets,
+  extractTargets, inspectActiveProfile,
   extractSelectableTargets, renderRuntimeConfig };

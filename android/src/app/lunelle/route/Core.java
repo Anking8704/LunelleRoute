@@ -84,4 +84,6 @@ final class Core {
   static native void traffic(long[] out);
 
   static native void observe(RouteEvents listener);
+
+  static native void setObserving(boolean on);
 }

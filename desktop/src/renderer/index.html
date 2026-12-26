@@ -355,6 +355,14 @@
           </div>
         </div>
 
+        <div class="landing-strip" id="nodesLanding" hidden>
+          <div class="landing-copy">
+            <strong id="nodesLandingCount"></strong>
+            <span id="nodesChainStatus"></span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="nodesOpenChain">配置链式代理</button>
+        </div>
+
         <!-- Group Selector Strip -->
         <div class="group-strip" id="groupStrip" aria-label="策略组列表"></div>
 
@@ -472,18 +480,27 @@
           <div class="card-header">
             <div>
               <h2 class="card-title">
-                ISP 静态住宅 IP（家宽落地库）
+                ISP 静态住宅 IP
                 <span class="inline-tag tone-isp" id="residentialCountBadge">0 个住宅节点</span>
               </h2>
-              <p class="card-subtitle">独立于机场订阅持久化，更新或切换订阅永不丢失；支持一键粘贴 <code>ip:port:user:pass</code> / <code>socks5://</code> / <code>http://</code></p>
+              <p class="card-subtitle">独立保存，切换订阅后仍可用。支持粘贴代理列表或 Clash YAML。</p>
             </div>
             <div class="view-actions">
               <button class="btn btn-secondary btn-sm" id="checkResidentialExitBtn" type="button">出口体检</button>
               <button class="btn btn-secondary btn-sm" id="openNewResidentialBtn" type="button">手动添加</button>
-              <button class="btn btn-primary btn-sm" id="openImportResidentialBtn" type="button">＋ 批量粘贴导入</button>
+              <button class="btn btn-secondary btn-sm" id="openResidentialYamlBtn" type="button">从 YAML 导入</button>
+              <button class="btn btn-primary btn-sm" id="openImportResidentialBtn" type="button">批量粘贴</button>
             </div>
           </div>
 
+          <div class="landing-strip" id="crossLanding" hidden>
+            <div class="landing-copy">
+              <strong id="crossLandingName"></strong>
+              <span id="crossLandingSource"></span>
+            </div>
+            <button class="btn btn-secondary btn-sm" type="button" id="extractLanding">提取到独立住宅库</button>
+            <button class="btn btn-primary btn-sm" type="button" id="useLanding">直接设为链式落地</button>
+          </div>
           <div class="residential-exit-bar" id="residentialExitResult" hidden>
             <div class="exit-bar-main">
               <span class="status-pill tone-good" id="resExitStatusPill">出口正常</span>
@@ -1183,7 +1200,7 @@
           </div>
         </div>
 
-        <label class="field-label" for="resImportTextarea">粘贴住宅 IP 列表（独立存储，不随机场订阅覆盖）</label>
+        <label class="field-label" for="resImportTextarea">粘贴住宅 IP 列表或 Clash YAML（含 proxies 列表）</label>
         <textarea class="code-textarea" id="resImportTextarea" rows="7" spellcheck="false" placeholder="例如：&#10;203.0.113.10:1080:myuser:mypass#美国双ISP家宽&#10;socks5://user:pass@198.51.100.25:10808#英国静态住宅&#10;http://user:pass@isp.example.com:8080#日本原生住宅"></textarea>
         <p class="field-hint">默认关闭 SOCKS5 UDP 转发（避免廉价住宅不支持 UDP 导致断流），如需开启可在导入后点击卡片「编辑」单独打开。</p>
         <div class="form-error" id="resImportError" hidden></div>

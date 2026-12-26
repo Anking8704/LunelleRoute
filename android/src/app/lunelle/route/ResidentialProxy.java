@@ -6,6 +6,8 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -14,8 +16,7 @@ import java.util.regex.Pattern;
 /**
  * ISP / 静态住宅 IP（家宽落地）的解析、校验、脱敏与持久化。
  *
- * <p>纯 JDK 实现，不依赖 org.json / SnakeYAML 等第三方库，既能跑在 Android API 26+，也能直接被
- * host {@code javac} 编译与 {@code RouteChecks} 调用。解析规则与
+ * <p>凭据按 YAML 原始标量读取，与桌面端
  * {@code LunelleRoute-PC/src/core/residentialProxy.js} 保持一致：
  *
  * <ul>
@@ -161,9 +162,62 @@ public final class ResidentialProxy {
     return parsePlain(text, protocol, tag);
   }
 
-  /** 按换行拆分批量解析，限制总长度与有效节点数，错误项不含明文密码。 */
+  static List<Node> uniqueNodes(List<Node> incoming, List<Node> existing) {
+    Set<List<String>> seen = new HashSet<>();
+    List<Node> result = new ArrayList<>();
+    for (Node n : existing) seen.add(identity(n));
+    for (Node n : incoming) if (n != null && seen.add(identity(n))) result.add(n);
+    return result;
+  }
+
+  private static List<String> identity(Node n) {
+    return Arrays.asList(n.protocol, n.server.toLowerCase(Locale.ROOT), Integer.toString(n.port), n.username);
+  }
+
+  private static boolean flag(Object value) {
+    if (value == null || "false".equalsIgnoreCase(String.valueOf(value))) return false;
+    if ("true".equalsIgnoreCase(String.valueOf(value))) return true;
+    throw fail("开关字段无效。");
+  }
+
+  public static BatchResult extractResidentialFromYaml(String text, String defaultTag) {
+    List<Node> result = new ArrayList<>();
+    List<String> errors = new ArrayList<>();
+    List<?> proxies;
+    try {
+      proxies = ProfileConfig.staticProfileProxies(ProfileConfig.lexicalMapping(text));
+    } catch (RuntimeException malformed) {
+      return new BatchResult(result, Collections.singletonList("住宅 YAML 无效，请检查缩进和引号。"));
+    }
+    for (int i = 0; i < proxies.size(); i++) {
+      try {
+        Map<String, Object> p = ProfileConfig.dict(proxies.get(i));
+        String type = (String) p.get("type"), name = (String) p.get("name");
+        if (!PROTOCOLS.contains(type) || ChainAdvisor.isInformation(name)) continue;
+        String dialer = (String) p.get("dialer-proxy");
+        if (dialer != null && !dialer.isEmpty() && !"DIRECT".equals(dialer)) throw fail("依赖其他代理。");
+        boolean tls = "https".equals(type) || flag(p.get("tls"));
+        Node n = assemble(tls && "http".equals(type) ? "https" : type,
+            (String) p.get("server"), (String) p.get("port"), (String) p.get("username"),
+            (String) p.get("password"), name, defaultTag);
+        result.add(new Node(n.name, n.protocol, n.server, n.port, n.username, n.password,
+            "socks5".equals(type) && flag(p.get("udp")), tls, flag(p.get("skip-cert-verify")), n.ispTag, ""));
+      } catch (RuntimeException invalid) {
+        errors.add("第 " + (i + 1) + " 个节点参数无效或依赖其他前置代理，已跳过。");
+      }
+    }
+    if (result.isEmpty() && errors.isEmpty()) errors.add("未找到可提取的 SOCKS5、HTTP 或 HTTPS 节点。");
+    List<Node> unique = uniqueNodes(result, Collections.emptyList());
+    if (unique.size() > MAX_BATCH_NODES)
+      return new BatchResult(Collections.emptyList(), Collections.singletonList("一次最多导入 64 个住宅 IP。"));
+    return new BatchResult(unique, errors);
+  }
+
+  private static final Pattern YAML = Pattern.compile("(?m)(?:^|[\\{,])\\s*[\"']?(?:proxies|proxy-providers)[\"']?\\s*:");
+
   public static BatchResult parseBatch(String text, String defaultProtocol, String defaultTag) {
     String body = text == null ? "" : text;
+    if (YAML.matcher(body).find()) return extractResidentialFromYaml(body, defaultTag);
     if (body.length() > MAX_BATCH_CHARS) return new BatchResult(
         Collections.emptyList(), Collections.singletonList("输入过长（最多 32,768 个字符）"));
     List<Node> nodes = new ArrayList<Node>();
@@ -178,7 +232,7 @@ public final class ResidentialProxy {
         errors.add("第 " + (i + 1) + " 行：" + exception.getMessage());
       }
     }
-    return new BatchResult(nodes, errors);
+    return new BatchResult(uniqueNodes(nodes, Collections.emptyList()), errors);
   }
 
   /** 输出 Mihomo v1.19.34 可直接使用的 proxy 映射。 */
