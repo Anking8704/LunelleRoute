@@ -2,24 +2,55 @@
 // Keep every ordinary href pointed at GitHub, including when JS is unavailable.
 (() => {
   const relay = 'https://hk.gh-proxy.org/';
-  const installer = document.querySelector('[data-installer]');
-  const backup = document.querySelector('[data-backup]');
   const switcher = document.querySelector('[data-dl-source="cn"]');
   const route = document.querySelector('.dl-source-bar');
-  if (!window.NiefeiSHA || !window.TransformStream || !window.AbortController ||
-      !window.fetch || !window.Response || !('body' in Response.prototype)) return;
+  const canRelay = window.NiefeiSHA && window.TransformStream && window.AbortController &&
+    window.fetch && window.Response && 'body' in Response.prototype;
 
   const files = new Map();
   function register(link, hash) {
     const bytes = Number(link.dataset.bytes);
     const url = new URL(link.href);
     const name = url.pathname.split('/').pop();
-    if (url.origin !== 'https://github.com' || url.search || url.hash ||
+    if (url.origin !== 'https://github.com' || url.username || url.password || url.search || url.hash ||
+        (link.download && link.download !== name) ||
         !/^\/Anking8704\/(?:LumiCode|LunelleRoute)\/releases\/download\/v[\d.]+\/[\w.-]+\.(?:exe|apk)$/.test(url.pathname) ||
         !Number.isSafeInteger(bytes) || bytes <= 0 || !/^[a-f0-9]{64}$/.test(hash)) return;
     files.set(link.href, { name, hash, bytes });
+    return true;
   }
-  if (installer) register(installer, document.getElementById('digest').textContent.trim());
+
+  // Copying a published digest also works offline and without streaming support.
+  for (const link of document.querySelectorAll('a[data-installer]')) {
+    const group = link.closest('.lumi-release');
+    const digest = document.getElementById(link.dataset.digest);
+    if (!digest || !group?.contains(digest)) continue;
+    const hash = digest.textContent.trim();
+    if (!/^[a-f0-9]{64}$/.test(hash)) continue;
+    const copy = group.querySelector('.copy-digest');
+    const status = group.querySelector('[role="status"]');
+    copy.hidden = false;
+    let clearStatus;
+    copy.addEventListener('click', async () => {
+      clearTimeout(clearStatus);
+      try {
+        await navigator.clipboard.writeText(hash);
+        status.textContent = '校验值已复制';
+        clearStatus = setTimeout(() => { status.textContent = ''; }, 2500);
+      } catch {
+        window.getSelection()?.selectAllChildren(digest);
+        status.textContent = '已选中校验值，请手动复制';
+      }
+    });
+
+    const backup = group.querySelector('[data-backup]');
+    if (canRelay && backup && register(link, hash)) {
+      backup.hidden = false;
+      document.querySelector('[data-relay-note]').hidden = false;
+      backup.addEventListener('click', () => download(link, backup));
+    }
+  }
+  if (!canRelay) return;
   document.querySelectorAll('[data-asset][data-bytes]').forEach(link => {
     const card = link.closest('.dl-card, .dl-mini');
     register(link, card.querySelector('[data-copy]').dataset.copy);
@@ -141,11 +172,6 @@
     }
   }
 
-  if (backup && files.has(installer?.href)) {
-    backup.hidden = false;
-    document.querySelector('[data-relay-note]').hidden = false;
-    backup.addEventListener('click', () => download(installer, backup));
-  }
   if (!switcher || !route) return;
   const links = [...document.querySelectorAll('a[data-asset]')];
   if (!links.length || !links.every(a => files.has(a.href))) return;

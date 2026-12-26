@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>LumiCode · Windows AI 编程工作台</title>
-  <meta name="description" content="下载 LumiCode 独立安装版，在 Windows 上切换 AI 编程模型、追踪并行任务，用悬浮小窗继续对话。">
+  <title>LumiCode · Windows AI 编程工作台与 Android 手机端</title>
+  <meta name="description" content="下载 LumiCode v0.2.1 Windows 独立版和 Android APK。在电脑上用 AI 写代码、跑测试，用手机扫码直连电脑，继续对话、查看进度和代码改动。">
   <meta name="theme-color" content="#ffffff">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
-  <meta property="og:title" content="LumiCode · Windows AI 编程工作台">
-  <meta property="og:description" content="下载 LumiCode 独立安装版，在 Windows 上切换 AI 编程模型、追踪并行任务，用悬浮小窗继续对话。">
+  <meta property="og:title" content="LumiCode · Windows AI 编程工作台与 Android 手机端">
+  <meta property="og:description" content="下载 LumiCode v0.2.1 Windows 独立版和 Android APK。在电脑上用 AI 写代码、跑测试，用手机扫码直连电脑，继续对话、查看进度和代码改动。">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://niefei.work/lumicode/">
   <meta property="og:image" content="https://niefei.work/assets/works/tour/workspace.png">
@@ -51,26 +51,50 @@
           <img src="../assets/works/lumicode.png" alt="" width="72" height="72">
           <h1 id="title">LumiCode</h1>
         </div>
-        <p>在 Windows 上用 AI 写代码、跑测试、检查改动。大任务可以分给不同模型，切到别的应用时，留一扇置顶小窗继续对话。</p>
-        <div id="download">
-          <a class="btn primary" href="https://github.com/Anking8704/LumiCode/releases/download/v0.2.1/LumiCode-0.2.1-x64.exe" download="LumiCode-0.2.1-x64.exe" data-installer data-bytes="243270748"><svg class="ico i-download" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg> 下载 Windows 独立版</a>
-          <button class="btn secondary" type="button" data-backup aria-describedby="relay-note" hidden>国内备用下载</button>
+        <p>在 Windows 上用 AI 写代码、跑测试。用 Android 手机扫码直连电脑，继续对话、查看改动。</p>
+        <div id="download" class="lumi-downloads" role="group" aria-label="下载 LumiCode">
+          <div class="lumi-release" id="windows" role="group" aria-label="Windows 电脑端">
+            <a class="btn primary" href="https://github.com/Anking8704/LumiCode/releases/download/v0.2.1/LumiCode-0.2.1-x64.exe" download="LumiCode-0.2.1-x64.exe" data-installer data-bytes="243275685" data-digest="digest">
+              <svg class="ico i-windows" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M1.5 4 10.1 2.8v8.4H1.5zm10.2-1.4L22.5 1v10.2H11.7zm-10.2 10h8.6v8.6L1.5 20zm10.2 0h10.8V23l-10.8-1.6z"/></svg>
+              <span>下载 Windows 独立版<small class="download-meta">v0.2.1 · Windows x64 · 232.0 MiB</small></span>
+              <svg class="ico i-download" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+            </a>
+            <button type="button" data-backup aria-label="国内备用下载 Windows 独立版" aria-describedby="relay-note" hidden>国内备用下载</button>
+            <details class="checksum">
+              <summary>安装与 SHA-256 校验</summary>
+              <p><b>LumiCode-0.2.1-x64.exe</b> 是独立安装包，无需预装 T3 Code。安装包未签名，请先核对校验值。首次打开时，可按引导选择语言、连接模型服务商并配置子代理。</p>
+              <code id="digest">dda150690ca71c511b70f001f730422f53e5768f7e2e79e51e91487b890ad3aa</code>
+              <button type="button" class="copy-digest" aria-label="复制校验值，Windows 独立版" hidden><svg class="ico i-copy" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h1"/></svg> 复制校验值</button>
+              <span id="copy-status" role="status"></span>
+            </details>
+          </div>
+          <div class="lumi-release" id="android" role="group" aria-label="Android 手机端">
+            <a class="btn secondary" href="https://github.com/Anking8704/LumiCode/releases/download/v0.2.1/LumiCode-Mobile-0.2.1-arm64.apk" download="LumiCode-Mobile-0.2.1-arm64.apk" data-installer data-bytes="105241766" data-digest="digest-android">
+              <svg class="ico i-android" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" fill="currentColor" fill-rule="evenodd" d="M2 18a10 10 0 0 1 20 0H2Zm4-4.1a1 1 0 1 0 2 0 1 1 0 1 0-2 0Zm10 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0Z"/><path d="m5.3 5.4 2.6 4.2m10.8-4.2-2.6 4.2" stroke-width="1.5"/></svg>
+              <span>下载 Android APK<small class="download-meta">v0.2.1 · Android 7.0+ (arm64-v8a) · 100.4 MiB</small></span>
+              <svg class="ico i-download" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+            </a>
+            <button type="button" data-backup aria-label="国内备用下载 Android APK" aria-describedby="relay-note" hidden>国内备用下载</button>
+            <details class="checksum">
+              <summary>安装与 SHA-256 校验</summary>
+              <p><b>LumiCode-Mobile-0.2.1-arm64.apk</b> 使用 LumiCode 独立签名。安装后在「连接电脑」页点「扫码配对」，扫描电脑端「连接手机」里的二维码。</p>
+              <code id="digest-android">8173be6915ecc14c2c969b6201b2058e6dd0e2295df924e73da3d1203c9dd2f7</code>
+              <button type="button" class="copy-digest" aria-label="复制校验值，Android APK" hidden><svg class="ico i-copy" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h1"/></svg> 复制校验值</button>
+              <span id="copy-status-android" role="status"></span>
+            </details>
+          </div>
         </div>
-        <div class="download-meta">v0.2.1 · Windows x64 · 232.0 MiB</div>
-        <div id="relay-note" data-relay-note hidden>主线路为 GitHub。备用下载由 hk.gh-proxy.org 转发，保存前自动校验文件。</div>
-        <details class="checksum">
-          <summary>安装说明和 SHA-256 校验</summary>
-          <p>这是 Windows 64 位独立安装包，文件名为 <b>LumiCode-0.2.1-x64.exe</b>，无需预装 T3 Code。安装包未签名，请核对下方校验值。首次打开可按引导选择语言、连接模型服务商并配置子代理，也可以稍后在设置中完成。</p>
-          <code id="digest">174638080b340dd88cd02160cad76a43227fd8d314b7214b394ef31a834b59ed</code>
-          <button type="button" class="copy" hidden><svg class="ico i-copy" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h1"/></svg> 复制校验值</button>
-          <span id="copy-status" role="status"></span>
-        </details>
-        <a href="guide/index.html" class="text-link">第一次使用？查看图文指南</a>
+        <div id="relay-note" data-relay-note hidden>默认从 GitHub 直连下载。备用线路由 <span>hk.gh-proxy.org</span> 转发，文件大小和 <span>SHA-256</span> 校验通过后即可保存。</div>
+        <div class="lumi-help">
+          <a href="guide/index.html" class="text-link">查看图文指南</a>
+          <a href="guide/index.html#mobile" class="text-link">手机扫码配对步骤</a>
+        </div>
       </div>
     </section>
     <div class="tour-links" role="navigation" aria-label="LumiCode 功能目录">
       <div class="wrap">
         <a href="#features">工作区</a>
+        <a href="#mobile">手机直连电脑</a>
         <a href="#mini">悬浮小窗</a>
         <a href="#team">多智能体协作</a>
         <a href="#tools">项目工具</a>
@@ -99,6 +123,20 @@
         <a id="outline-shot" class="screen" data-shot href="../assets/works/tour/outline.png" target="_blank" rel="noopener" aria-label="查看提问大纲原图（新窗口）" hidden>
           <img src="../assets/works/tour/outline.png" alt="按顺序列出下载按钮、备用线路、文件校验和进度四次提问" width="1320" height="820" loading="lazy">
         </a>
+      </div>
+    </section>
+    <section id="mobile" class="workflow" aria-labelledby="mobile-title">
+      <div class="wrap lumi-pairing">
+        <div class="story">
+          <h2 id="mobile-title">手机直连电脑</h2>
+          <p>测试还在电脑上跑，出门后也能用手机查看项目和子代理的进度。打开原来的会话，继续发消息、审批权限请求，或在 Diff 里逐行查看代码改动。</p>
+          <a class="text-link" href="guide/index.html#mobile">查看 Android 手机配对指南</a>
+        </div>
+        <dl>
+          <div><dt>局域网</dt><dd>用 Wi-Fi 接入电脑所在的受信任局域网，扫描电脑端「连接手机」里的二维码即可配对，无需注册云账号。</dd></div>
+          <div><dt>外出</dt><dd>让电脑保持在线，通过 Tailscale HTTPS 连接，接着处理同一条会话。</dd></div>
+          <div><dt>主题</dt><dd>沿用 Frostveil、Sakura Mist、Rinko Nocturne 和 Cyber Terminal。</dd></div>
+        </dl>
       </div>
     </section>
     <section id="mini" class="tour wrap reverse" aria-labelledby="mini-title">
