@@ -1,0 +1,146 @@
+/* The product artwork frames the application. Downloads stay above the feature index. */
+.product {
+  position:relative;isolation:isolate;
+  padding:17px 0 clamp(42px,4vw,68px);
+  background-color:#eff6ff;overflow:hidden
+}
+.product::before,.product::after {content:"";position:absolute;inset:0;z-index:-2;pointer-events:none}
+.product>.wrap {position:relative}
+.product-preview {
+  position:absolute;top:clamp(188px,15vw,211px);right:1.5%;width:42%;
+  display:block;cursor:zoom-in;border-radius:13px;isolation:isolate;
+  box-shadow:0 20px 48px -13px #1532524d,0 5px 9px -4px #27466329;
+  transition:box-shadow .32s var(--ease),transform .32s var(--ease)
+}
+.route-hero .product-preview {box-shadow:0 25px 48px -9px #020c25a0}
+.product-preview img {width:100%;height:auto;border-radius:inherit}
+.product-preview span {
+  display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px;
+  position:absolute;bottom:12px;right:12px;padding:6px 13px;font-size:14px;font-weight:580;
+  border-radius:10px;color:white;background:#11274cee;
+  opacity:0;transform:translateY(4px);transition:opacity .23s,transform .23s var(--ease)
+}
+.product-preview:is(:hover,:focus-visible) span {transform:none;opacity:1}
+@media(hover:hover) {
+  .product-preview:hover {transform:translateY(-4px)}
+}
+.lumi-hero::before {
+  height:clamp(610px,45vw,665px);bottom:auto;
+  background:url(art/frostveil-day.webp) 76% 11% / cover no-repeat;
+  filter:saturate(1.24) contrast(1.16);mask-image:linear-gradient(black 82%,transparent)
+}
+.lumi-hero::after {
+  z-index:-1;background:linear-gradient(90deg,#f3f9ff 3%,#eef6fffa 28%,#e6f3ffed 40%,transparent 67%);
+}
+[data-theme=dark] .lumi-hero {background:#091728}
+[data-theme=dark] .lumi-hero::before {background-image:url(art/frostveil.webp);filter:none}
+[data-theme=dark] .lumi-hero::after {background:linear-gradient(90deg,#091626 4%,#0a182bef 31%,#0d1e35e6 41%,transparent 72%)}
+.intro {display:flex;gap:18px;align-items:center;margin-top:clamp(28px,2.9vw,48px);animation:arrive .6s var(--ease)}
+.intro h1 {font-size:clamp(43px,4.65vw,68px);line-height:1.15;font-weight:730;letter-spacing:-.04em}
+.intro img {width:clamp(50px,4.6vw,68px)}
+.product .intro+p {margin-top:20px;max-width:min(46%,492px);font-size:clamp(17px,1.25vw,19px);line-height:1.85;color:var(--text);text-wrap:pretty}
+.product-links {display:flex;flex-wrap:wrap;gap:0 24px;margin-top:10px}
+.product-links a,.copy-digest {display:inline-flex;align-items:center;gap:6px;min-height:44px;font-weight:580;font-size:15px;color:var(--accent)}
+.product-links a .ico,.text-link .ico {width:15px;height:15px;transition:transform .2s var(--ease)}
+.product-links a:hover .ico,.text-link:hover .ico {transform:translateX(3px)}
+.product-links a:hover,.copy-digest:hover,.lumi-release [data-backup]:hover,.checksum summary:hover {text-decoration:underline;text-underline-offset:.25em}
+
+.lumi-downloads,.route-actions {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:11px;
+  margin:26px 0 5px;max-width:min(46%,454px);font-size:14px;container-type:inline-size;
+}
+.lumi-downloads .btn,.route-actions .btn {
+  display:flex;justify-content:flex-start;padding:14px 20px;gap:15px;font-size:17px;
+  line-height:1.4;min-height:72px
+}
+:is(.lumi-downloads,.route-actions) .btn>.ico:first-child {width:25px;height:25px}
+:is(.lumi-downloads,.route-actions) .i-download {margin-left:auto}
+:is(.lumi-downloads,.route-actions) small {
+  display:block;margin-top:4px;font-size:13px;font-weight:500;line-height:1.5;
+  font-variant-numeric:tabular-nums;text-wrap:pretty
+}
+.lumi-release {margin-top:14px;padding-top:10px;border-top:1px solid color-mix(in srgb,var(--text) 16%,transparent)}
+.check-row {display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.check-row strong {font-size:16px;font-weight:660}
+.lumi-release [data-backup] {display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--accent);font-weight:580}
+.package-anchor {scroll-margin-top:20px}
+.package-anchor:target .btn {outline:3px solid var(--accent);outline-offset:3px}
+#relay-note,#osHint {max-width:min(46%,465px);color:var(--muted);font-size:14px;line-height:1.75;text-wrap:pretty}
+#relay-note {margin:10px 0 0;max-width:none;color:var(--text)}
+#relay-note span {white-space:nowrap}
+.checksum {max-width:min(46%,454px);font-size:14px;font-weight:400;overflow-wrap:anywhere}
+.checksum summary {
+  display:flex;align-items:center;min-height:44px;width:fit-content;
+  line-height:1.5;cursor:pointer;color:var(--text);font-weight:540;list-style:none;margin-top:9px
+}
+.checksum summary .ico {margin-right:7px;width:18px;height:18px}
+.checksum summary::-webkit-details-marker {display:none}
+.checksum summary::after {
+  content:"";width:7px;height:7px;flex:none;margin:0 3px 0 12px;border-right:1.5px solid;
+  border-bottom:1.5px solid;transform:translateY(-2px) rotate(45deg)
+}
+.checksum[open] summary::after {transform:translateY(2px) rotate(225deg)}
+.checksum p {clear:both;color:var(--text);line-height:1.8;padding-top:5px;margin-bottom:10px;text-wrap:pretty}
+.checksum code {display:block;width:fit-content;max-width:min(100%,32ch);font:14px/1.6 var(--mono);user-select:all}
+.checksum code::before {display:block;content:"SHA-256";color:var(--muted);user-select:none}
+.lumi-hero .product-links {margin-top:2px}
+.copy-digest {margin-right:14px;font-size:14px}
+.lumi-pairing {display:grid;grid-template-columns:1fr 1.25fr;gap:clamp(40px,6vw,90px);align-items:center}
+.lumi-pairing dl>div {display:grid;grid-template-columns:3em 1fr;gap:16px;line-height:1.8}
+.lumi-pairing dl>div+div {margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+.lumi-pairing dt {font-weight:650}
+.lumi-pairing dd {color:var(--text);text-wrap:pretty}
+@container (max-width:406px) {
+  :is(.lumi-downloads,.route-actions) .btn {font-size:16px;padding-inline:15px;gap:11px}
+  :is(.lumi-downloads,.route-actions) .btn>.ico:first-child {width:22px;height:22px}
+}
+@container (max-width:355px) {
+  :is(.lumi-downloads,.route-actions) .btn {display:grid;grid-template-columns:auto 1fr auto;gap:7px 10px}
+  :is(.lumi-downloads,.route-actions) .btn>span {display:contents}
+  :is(.lumi-downloads,.route-actions) .i-download {grid-area:1/3}
+  :is(.lumi-downloads,.route-actions) small {grid-column:1/-1;margin-top:0}
+}
+@media(min-width:1650px) {
+  .lumi-hero::before {
+    background-size:1650px auto;background-position:50% 7%;
+    mask-image:linear-gradient(90deg,transparent calc(50% - 825px),black calc(50% - 690px),black calc(50% + 650px),transparent calc(50% + 825px)),linear-gradient(black 82%,transparent);
+    mask-composite:intersect
+  }
+}
+@media(max-width:1050px) {
+  .lumi-downloads,.route-actions,.checksum,#osHint,.product .intro+p {max-width:53%}
+  .product-preview {width:43%;right:0;top:239px}
+  .lumi-hero::before {background-position:72% 12%}
+  .lumi-hero::after {background:linear-gradient(90deg,#f1f8ff 7%,#e6f3ffed 47%,transparent 74%)}
+  [data-theme=dark] .lumi-hero::after {background:linear-gradient(90deg,#0a1526 0%,#10223bee 47%,transparent 74%)}
+}
+@media(max-width:900px) {
+  .product .intro+p {font-size:16px}
+  .lumi-pairing {grid-template-columns:1fr;gap:26px}
+}
+@media(max-width:760px) {
+  .product {padding:11px 0 29px}
+  .lumi-hero::before {height:370px;background-size:auto 370px;background-position:94% 0}
+  .lumi-hero::after {background:linear-gradient(0deg,#eff6ff calc(100% - 290px),transparent calc(100% - 112px)),linear-gradient(90deg,#eaf5ffef,transparent 89%)}
+  [data-theme=dark] .lumi-hero::after {background:linear-gradient(0deg,#091728 calc(100% - 290px),transparent calc(100% - 100px)),linear-gradient(90deg,#0b172cea,transparent 86%)}
+  .product .intro {margin-top:123px;gap:13px}
+  .intro h1 {font-size:clamp(35px,9.5vw,48px)}
+  .intro img {width:46px}
+  .product .intro+p {margin-top:16px}
+  .lumi-downloads,.route-actions,.checksum,#osHint,.product .intro+p {max-width:none}
+  .product-preview,.route-hero .product-preview {
+    top:0;right:0;width:auto;box-shadow:none;min-height:44px;display:flex;align-items:center;cursor:pointer
+  }
+  .product-preview img {display:none}
+  .product-preview span {position:static;opacity:1;transform:none;min-height:34px;font-size:13px;background:#081d39dc}
+  .lumi-downloads,.route-actions {margin-top:21px;gap:9px}
+  .product-links {gap:0 18px}
+  .product-links a {font-size:14px}
+  .lumi-pairing dl {font-size:15px}
+  .product .back {color:var(--ink)}
+}
+@media(max-width:360px) {
+  .product-links {gap:0 10px}
+  .product-links a {gap:3px}
+  .check-row strong {font-size:15px}
+}

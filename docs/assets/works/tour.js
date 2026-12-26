@@ -38,44 +38,4 @@
       }
     });
   }
-  const contents = document.querySelector('.doc-nav');
-  if (!contents) return;
-  const links = [...contents.querySelectorAll('a[href^="#"]')];
-  const sections = links.map(link => document.getElementById(link.hash.slice(1)));
-  for (const section of sections) {
-    const jump = document.createElement('a');
-    jump.className = 'jump-index';
-    jump.href = '#contents';
-    jump.textContent = '返回目录 ↑';
-    section.append(jump);
-  }
-  const header = document.querySelector('.site-head');
-  let active = -1, scheduled = false;
-  function highlight() {
-    scheduled = false;
-    const top = header.offsetHeight + 54;
-    let next = 0;
-    sections.forEach((section, index) => {
-      if (section.getBoundingClientRect().top <= top) next = index;
-    });
-    if (window.scrollY + innerHeight >= document.documentElement.scrollHeight - 2) next = sections.length - 1;
-    if (active !== next) {
-      links[active]?.removeAttribute('aria-current');
-      links[next]?.setAttribute('aria-current', 'location');
-      active = next;
-    }
-  }
-  function onChange() {
-    if (!scheduled) {
-      scheduled = true;
-      requestAnimationFrame(highlight);
-    }
-  }
-  window.addEventListener('scroll', onChange, {passive:true});
-  window.addEventListener('resize', onChange);
-  window.addEventListener('pageshow', onChange);
-  contents.addEventListener('click', event => {
-    if (event.target.matches('a[href^="#"]')) requestAnimationFrame(onChange);
-  });
-  highlight();
 })();

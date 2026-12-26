@@ -1,0 +1,29 @@
+body {min-height:100svh;display:flex;flex-direction:column}
+.site-head {position:relative}
+main {flex:1}
+.error-number {display:block;width:fit-content;font-size:clamp(30px,3vw,42px);color:var(--accent);font-weight:700;line-height:1.15;letter-spacing:-.03em}
+.hero h1 {font-size:clamp(36px,4.1vw,62px);letter-spacing:-.025em;margin-top:12px;line-height:1.25}
+.hero p {margin-top:16px}
+.jump {display:grid;grid-template-columns:repeat(3,1fr);gap:40px;padding-block:clamp(36px,5vw,84px)}
+.jump a {display:flex;align-items:center;gap:14px;min-height:70px;font-size:clamp(17px,1.5vw,23px);font-weight:650;letter-spacing:-.025em}
+.jump a .ico {margin-left:auto;color:var(--muted);transition:transform .24s var(--ease)}
+.jump a:hover,.jump a:hover .ico {color:var(--accent)}
+.jump a:hover .ico {transform:translateX(4px)}
+@media(max-width:940px) {
+  .jump {gap:26px}
+  .jump img {width:34px}
+  .jump a {gap:9px}
+}
+@media(max-width:760px) {
+  .jump {display:block;padding-block:26px}
+  .jump a+a {border-top:1px solid var(--line)}
+  .jump a {gap:14px}
+}
+@media(max-width:639px) {
+  .hero {padding-top:calc(var(--header) + 10px)}
+  .hero h1 {margin-top:6px;font-size:clamp(28px,7.2vw,36px)}
+  .hero p {margin-top:10px}
+  .error-number {margin-inline:auto;font-size:26px}
+  .actions {margin-top:14px}
+  .hero .btn {padding-inline:14px}
+}

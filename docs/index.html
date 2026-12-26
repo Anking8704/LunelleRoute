@@ -2,35 +2,49 @@
 <html lang="zh-CN" data-homepage data-type="software" data-radius="soft" data-buttons="solid">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Niefei Works · 个人软件发布站</title>
-  <meta name="description" content="下载 Sakura Pinyin 中文拼音输入法、LumiCode 编程工作台和 Lunelle Route 网络代理客户端。">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Niefei Works · Windows 与 Android 软件作品</title>
+  <meta name="description" content="浏览 Niefei 开发的 Sakura Pinyin 中文输入法、LumiCode AI 编程工作台和 Lunelle Route 网络客户端，查看更新、下载软件或阅读使用指南。">
   <meta name="theme-color" content="#ffffff">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
-  <meta property="og:title" content="Niefei Works · 个人软件发布站">
-  <meta property="og:description" content="下载 Sakura Pinyin 中文拼音输入法、LumiCode 编程工作台和 Lunelle Route 网络代理客户端。">
-  <meta property="og:type" content="website">
-  <meta property="og:url" content="https://niefei.work/">
-  <meta property="og:image" content="https://niefei.work/assets/works/flight.webp">
-  <meta name="twitter:card" content="summary_large_image">
   <link rel="canonical" href="https://niefei.work/">
   <link rel="icon" href="assets/works/plane.svg">
-  <link rel="stylesheet" href="assets/works/site.css">
-  <link rel="stylesheet" href="assets/sakura/catalog.css">
-  <script src="assets/works/site.js"></script>
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/works/touch.png">
+  <meta property="og:site_name" content="Niefei Works">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Niefei Works · Windows 与 Android 软件作品">
+  <meta property="og:description" content="浏览 Niefei 开发的 Sakura Pinyin 中文输入法、LumiCode AI 编程工作台和 Lunelle Route 网络客户端，查看更新、下载软件或阅读使用指南。">
+  <meta property="og:url" content="https://niefei.work/">
+  <meta property="og:image" content="https://niefei.work/assets/works/share.jpg">
+  <meta property="og:image:alt" content="Niefei Works 的蓝色纸飞机飞过云海">
+  <meta name="twitter:card" content="summary_large_image">
+  <script src="assets/works/site.js?v=0548e2d10a"></script>
+  <link rel="stylesheet" href="assets/works/site.css?v=80f1cfd3e8">
+  <link rel="stylesheet" href="assets/works/home.css">
+  <script defer src="assets/works/catalog.js"></script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"CollectionPage","name":"Niefei Works","url":"https://niefei.work/","description":"浏览 Niefei 开发的 Sakura Pinyin 中文输入法、LumiCode AI 编程工作台和 Lunelle Route 网络客户端，查看更新、下载软件或阅读使用指南。","inLanguage":"zh-CN","mainEntity":{"@type":"ItemList","itemListElement":[{"@type":"ListItem","position":1,"url":"https://niefei.work/sakura-pinyin/","name":"Sakura Pinyin"},{"@type":"ListItem","position":2,"url":"https://niefei.work/lumicode/","name":"LumiCode"},{"@type":"ListItem","position":3,"url":"https://niefei.work/lunelle-route/","name":"Lunelle Route"}]}}</script>
 </head>
 <body id="home">
   <a class="skip" href="#main">跳到主要内容</a>
   <header class="site-head">
     <div class="wrap bar">
       <a class="wordmark" href="#home" aria-label="Niefei 首页">
-        <img src="assets/works/plane.svg" width="38" height="34" alt="">Niefei
+        <img src="assets/works/plane.svg" width="39" height="34" alt="">Niefei
       </a>
       <nav id="navigation" aria-label="主导航">
         <a href="#home" aria-current="location">首页</a>
         <a href="#software">软件作品</a>
         <a href="#updates">更新日志</a>
+        <details class="guide-menu">
+          <summary>使用指南 <svg class="ico i-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></summary>
+          <div class="guide-links">
+            <a href="sakura-pinyin/index.html#guide" data-app="sakura">Sakura Pinyin<svg class="ico i-next" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></a>
+            <a href="lumicode/guide/index.html" data-app="lumi">LumiCode<svg class="ico i-next" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></a>
+            <a href="lunelle-route/guide/index.html" data-app="route">Lunelle Route<svg class="ico i-next" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></a>
+          </div>
+        </details>
       </nav>
       <div class="utilities">
         <button type="button" class="square theme" aria-label="切换深色模式" hidden><svg class="ico i-moon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z"/></svg><svg class="ico i-sun" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
@@ -41,99 +55,177 @@
   </header>
   <main id="main">
     <section class="hero" aria-labelledby="title" data-enter>
-      <img class="sky" src="assets/works/flight.webp" width="2172" height="724" alt="" fetchpriority="high">
       <div class="wrap">
-        <h1 id="title">Niefei <em>Works<svg aria-hidden="true" viewBox="0 0 226 18" preserveAspectRatio="none"><path d="M3 14Q106 -7 223 9Q136 4 48 12L5 17Z" fill="currentColor"/></svg></em></h1>
-        <p>我开发的桌面与移动应用，都在这里。</p>
+        <h1 id="title">Niefei <em>Works<svg aria-hidden="true" viewBox="0 0 240 21" preserveAspectRatio="none"><path d="M2 17C58 0 160 -3 238 12C150 4 59 11 6 20Z" fill="currentColor"/></svg></em></h1>
+        <p>中文输入、AI 编程与应用分流工具</p>
         <div class="actions">
           <a class="btn primary" href="#software">浏览软件 <svg class="ico i-down" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></a>
-          <a class="btn secondary" href="#updates"><svg class="ico i-history" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v5h5M3.6 8.8A9 9 0 1 1 3.4 15M12 7v5l3 2"/></svg> 更新日志</a>
+          <a class="btn secondary" href="#updates"><svg class="ico i-history" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v5h5M3.6 8.8A9 9 0 1 1 3.4 15M12 7v5l3 2"/></svg>查看更新</a>
         </div>
       </div>
     </section>
-    <section id="software" class="catalog wrap" aria-labelledby="catalog-title">
-      <div class="section-title">
-        <h2 id="catalog-title">软件作品</h2>
-        <div class="filters" role="group" aria-label="按平台筛选" hidden>
-          <button type="button" data-filter="all" aria-pressed="true">全部</button>
-          <button type="button" data-filter="windows" aria-pressed="false"><svg class="ico i-windows" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M1.5 4 10.1 2.8v8.4H1.5zm10.2-1.4L22.5 1v10.2H11.7zm-10.2 10h8.6v8.6L1.5 20zm10.2 0h10.8V23l-10.8-1.6z"/></svg>Windows</button>
-          <button type="button" data-filter="android" aria-pressed="false"><svg class="ico i-android" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" fill="currentColor" fill-rule="evenodd" d="M2 18a10 10 0 0 1 20 0H2Zm4-4.1a1 1 0 1 0 2 0 1 1 0 1 0-2 0Zm10 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0Z"/><path d="m5.3 5.4 2.6 4.2m10.8-4.2-2.6 4.2" stroke-width="1.5"/></svg>Android</button>
+    <section id="software" class="catalog" aria-labelledby="catalog-title">
+      <div class="wrap">
+        <div class="section-title">
+          <h2 id="catalog-title">软件作品</h2>
+          <div class="filters" role="group" aria-label="按平台查看版本" hidden>
+            <button type="button" data-filter="all" aria-pressed="true">全部</button>
+            <button type="button" data-filter="windows" aria-pressed="false"><svg class="ico i-windows" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M1.5 4 10.1 2.8v8.4H1.5zm10.2-1.4L22.5 1v10.2H11.7zm-10.2 10h8.6v8.6L1.5 20zm10.2 0h10.8V23l-10.8-1.6z"/></svg>Windows</button>
+            <button type="button" data-filter="android" aria-pressed="false"><svg class="ico i-android" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" fill="currentColor" fill-rule="evenodd" d="M2 18a10 10 0 0 1 20 0H2Zm4-4.1a1 1 0 1 0 2 0 1 1 0 1 0-2 0Zm10 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0Z"/><path d="m5.3 5.4 2.6 4.2m10.8-4.2-2.6 4.2" stroke-width="1.5"/></svg>Android</button>
+          </div>
+        </div>
+        <p class="sr-only" role="status" id="result"></p>
+        <div class="shelf">
+        <article class="software sakura" data-os="windows android" aria-labelledby="card-sakura-pinyin">
+          <div class="artwork">
+            <img class="landscape" src="assets/works/art/sakura-960.webp"
+              srcset="assets/works/art/sakura-480.webp 480w, assets/works/art/sakura-960.webp 960w"
+              sizes="(max-width: 479px) 92vw, (max-width: 939px) 650px, (max-width: 1320px) 30vw, 384px"
+              alt="" width="960" height="400" decoding="async">
+          </div>
+          <div class="app-body">
+            <div class="app-heading">
+              <div class="app-icon"><img loading="lazy" width="56" height="56" src="assets/works/art/sakura-icon-128.webp" alt="" class="icon-sakura"></div>
+              <div class="platforms">
+                <span data-package="windows" data-hash="windows-standard">
+                <svg class="ico i-windows" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M1.5 4 10.1 2.8v8.4H1.5zm10.2-1.4L22.5 1v10.2H11.7zm-10.2 10h8.6v8.6L1.5 20zm10.2 0h10.8V23l-10.8-1.6z"/></svg><span class="platform-name">Windows</span>
+                <span class="version" hidden>v0.10.0<span>114.5 MiB 起</span></span>
+              </span>
+                <span data-package="android" data-hash="android-standard">
+                <svg class="ico i-android" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" fill="currentColor" fill-rule="evenodd" d="M2 18a10 10 0 0 1 20 0H2Zm4-4.1a1 1 0 1 0 2 0 1 1 0 1 0-2 0Zm10 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0Z"/><path d="m5.3 5.4 2.6 4.2m10.8-4.2-2.6 4.2" stroke-width="1.5"/></svg><span class="platform-name">Android</span>
+                <span class="version" hidden>v0.12.0<span>103.1 MiB 起</span></span>
+              </span>
+              </div>
+            </div>
+            <h3 id="card-sakura-pinyin"><a href="sakura-pinyin/index.html">Sakura Pinyin</a></h3>
+            <p>用拼音或手写输入中文，在键盘里把整句话翻译成英文或日文。</p>
+            <div class="card-links">
+              <a href="sakura-pinyin/index.html#features" aria-label="Sakura Pinyin 功能介绍">功能介绍</a>
+              <a href="sakura-pinyin/index.html#guide" aria-label="Sakura Pinyin 使用指南">使用指南</a>
+              <a class="card-action" href="sakura-pinyin/index.html#download" aria-label="前往 Sakura Pinyin 下载"><svg class="ico i-download" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>下载</a>
+            </div>
+          </div>
+        </article>
+        <article class="software lumi" data-os="windows android" aria-labelledby="card-lumicode">
+          <div class="artwork">
+            <img class="landscape" src="assets/works/art/frostveil-960.webp"
+              srcset="assets/works/art/frostveil-480.webp 480w, assets/works/art/frostveil-960.webp 960w"
+              sizes="(max-width: 479px) 92vw, (max-width: 939px) 650px, (max-width: 1320px) 30vw, 384px"
+              alt="" width="960" height="540" loading="lazy" decoding="async">
+          </div>
+          <div class="app-body">
+            <div class="app-heading">
+              <div class="app-icon"><img loading="lazy" width="56" height="56" src="assets/works/art/lumi-icon-128.webp" alt="" class="icon-lumi"></div>
+              <div class="platforms">
+                <span data-package="windows" data-hash="windows">
+                <svg class="ico i-windows" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M1.5 4 10.1 2.8v8.4H1.5zm10.2-1.4L22.5 1v10.2H11.7zm-10.2 10h8.6v8.6L1.5 20zm10.2 0h10.8V23l-10.8-1.6z"/></svg><span class="platform-name">Windows</span>
+                <span class="version" hidden>v0.2.1<span>232.0 MiB</span></span>
+              </span>
+                <span data-package="android" data-hash="android">
+                <svg class="ico i-android" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" fill="currentColor" fill-rule="evenodd" d="M2 18a10 10 0 0 1 20 0H2Zm4-4.1a1 1 0 1 0 2 0 1 1 0 1 0-2 0Zm10 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0Z"/><path d="m5.3 5.4 2.6 4.2m10.8-4.2-2.6 4.2" stroke-width="1.5"/></svg><span class="platform-name">Android</span>
+                <span class="version" hidden>v0.2.1<span>100.4 MiB</span></span>
+              </span>
+              </div>
+            </div>
+            <h3 id="card-lumicode"><a href="lumicode/index.html">LumiCode</a></h3>
+            <p>在电脑上用 AI 写代码、跑测试。手机扫码连接后，随时查看进度。</p>
+            <div class="card-links">
+              <a href="lumicode/index.html#features" aria-label="LumiCode 功能介绍">功能介绍</a>
+              <a href="lumicode/guide/index.html" aria-label="LumiCode 使用指南">使用指南</a>
+              <a class="card-action" href="lumicode/index.html#download" aria-label="前往 LumiCode 下载"><svg class="ico i-download" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>下载</a>
+            </div>
+          </div>
+        </article>
+        <article class="software route" data-os="windows android" aria-labelledby="card-lunelle-route">
+          <div class="artwork">
+            <img class="landscape" src="assets/works/art/fjord-1120.webp"
+              srcset="assets/works/art/fjord-640.webp 640w, assets/works/art/fjord-1120.webp 1120w"
+              sizes="(max-width: 479px) 92vw, (max-width: 939px) 650px, (max-width: 1320px) 30vw, 384px"
+              alt="" width="1120" height="400" loading="lazy" decoding="async">
+          </div>
+          <div class="app-body">
+            <div class="app-heading">
+              <div class="app-icon"><img loading="lazy" width="56" height="56" src="assets/works/art/route-icon-128.webp" alt="" class="icon-route"></div>
+              <div class="platforms">
+                <span data-package="windows" data-hash="windows">
+                <svg class="ico i-windows" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M1.5 4 10.1 2.8v8.4H1.5zm10.2-1.4L22.5 1v10.2H11.7zm-10.2 10h8.6v8.6L1.5 20zm10.2 0h10.8V23l-10.8-1.6z"/></svg><span class="platform-name">Windows</span>
+                <span class="version" hidden>v1.3.9<span>126.3 MiB</span></span>
+              </span>
+                <span data-package="android" data-hash="android">
+                <svg class="ico i-android" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" fill="currentColor" fill-rule="evenodd" d="M2 18a10 10 0 0 1 20 0H2Zm4-4.1a1 1 0 1 0 2 0 1 1 0 1 0-2 0Zm10 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0Z"/><path d="m5.3 5.4 2.6 4.2m10.8-4.2-2.6 4.2" stroke-width="1.5"/></svg><span class="platform-name">Android</span>
+                <span class="version" hidden>v1.3.6<span>80.4 MiB · arm64</span></span>
+              </span>
+              </div>
+            </div>
+            <h3 id="card-lunelle-route"><a href="lunelle-route/index.html">Lunelle Route</a></h3>
+            <p>为不同应用选择网络线路，查看每条连接经过的节点和匹配的规则。</p>
+            <div class="card-links">
+              <a href="lunelle-route/index.html#features" aria-label="Lunelle Route 功能介绍">功能介绍</a>
+              <a href="lunelle-route/guide/index.html" aria-label="Lunelle Route 使用指南">使用指南</a>
+              <a class="card-action" href="lunelle-route/index.html#download" aria-label="前往 Lunelle Route 下载"><svg class="ico i-download" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>下载</a>
+            </div>
+          </div>
+        </article>
         </div>
       </div>
-      <p class="sr-only" role="status" id="result"></p>
-      <div class="shelf">
-        <article class="software sakura" data-os="windows android">
-          <img class="landscape" src="assets/sakura/windows-orb.png" alt="" width="488" height="488">
-          <img class="app-icon" src="assets/sakura/sakura.png" alt="" width="58" height="58">
-          <h3><a href="sakura-pinyin/index.html">Sakura Pinyin</a></h3>
-          <p>拼音输入，整句翻译。安卓键盘还能直接手写、问 AI、查剪贴记录。</p>
-          <div class="card-links">
-            <a href="sakura-pinyin/index.html#features" aria-label="Sakura Pinyin 功能介绍">功能介绍</a>
-            <a href="sakura-pinyin/index.html#guide" aria-label="Sakura Pinyin 使用指南">使用指南</a>
-          </div>
-          <div class="platforms">
-            <span><svg class="ico i-windows" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M1.5 4 10.1 2.8v8.4H1.5zm10.2-1.4L22.5 1v10.2H11.7zm-10.2 10h8.6v8.6L1.5 20zm10.2 0h10.8V23l-10.8-1.6z"/></svg> Windows</span><span><svg class="ico i-android" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" fill="currentColor" fill-rule="evenodd" d="M2 18a10 10 0 0 1 20 0H2Zm4-4.1a1 1 0 1 0 2 0 1 1 0 1 0-2 0Zm10 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0Z"/><path d="m5.3 5.4 2.6 4.2m10.8-4.2-2.6 4.2" stroke-width="1.5"/></svg> Android</span>
-          </div>
-          <a class="card-action" aria-label="前往 Sakura Pinyin 下载" href="sakura-pinyin/index.html#download"><svg class="ico i-download" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></a>
-        </article>
-        <article class="software lumi" data-os="windows android">
-          <img class="landscape" src="assets/works/frostveil-day.jpg" alt="" width="1344" height="756">
-          <img class="app-icon" src="assets/works/lumicode.png" alt="" width="58" height="58">
-          <h3><a href="lumicode/index.html">LumiCode</a></h3>
-          <p>在电脑上用 AI 写代码，手机扫码直连工作台，继续对话、查看进度。</p>
-          <div class="card-links">
-            <a href="lumicode/index.html#features" aria-label="LumiCode 功能介绍">功能介绍</a>
-            <a href="lumicode/guide/index.html" aria-label="LumiCode 使用指南">使用指南</a>
-          </div>
-          <div class="platforms">
-            <span><svg class="ico i-windows" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M1.5 4 10.1 2.8v8.4H1.5zm10.2-1.4L22.5 1v10.2H11.7zm-10.2 10h8.6v8.6L1.5 20zm10.2 0h10.8V23l-10.8-1.6z"/></svg> Windows</span><span><svg class="ico i-android" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" fill="currentColor" fill-rule="evenodd" d="M2 18a10 10 0 0 1 20 0H2Zm4-4.1a1 1 0 1 0 2 0 1 1 0 1 0-2 0Zm10 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0Z"/><path d="m5.3 5.4 2.6 4.2m10.8-4.2-2.6 4.2" stroke-width="1.5"/></svg> Android</span>
-          </div>
-          <a class="card-action" aria-label="前往 LumiCode 下载" href="lumicode/index.html#download"><svg class="ico i-download" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></a>
-        </article>
-        <article class="software route" data-os="windows android">
-          <img class="landscape" src="assets/works/fjord.webp" alt="" width="1480" height="528">
-          <img class="app-icon" src="assets/works/lunelle.png" alt="" width="58" height="58">
-          <h3><a href="lunelle-route/index.html">Lunelle Route</a></h3>
-          <p>在电脑和手机上管理代理。按应用分流，用连接记录排查问题。</p>
-          <div class="card-links">
-            <a href="lunelle-route/index.html#features" aria-label="Lunelle Route 功能介绍">功能介绍</a>
-            <a href="lunelle-route/guide/index.html" aria-label="Lunelle Route 使用指南">使用指南</a>
-          </div>
-          <div class="platforms">
-            <span><svg class="ico i-windows" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M1.5 4 10.1 2.8v8.4H1.5zm10.2-1.4L22.5 1v10.2H11.7zm-10.2 10h8.6v8.6L1.5 20zm10.2 0h10.8V23l-10.8-1.6z"/></svg> Windows</span><span><svg class="ico i-android" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" fill="currentColor" fill-rule="evenodd" d="M2 18a10 10 0 0 1 20 0H2Zm4-4.1a1 1 0 1 0 2 0 1 1 0 1 0-2 0Zm10 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0Z"/><path d="m5.3 5.4 2.6 4.2m10.8-4.2-2.6 4.2" stroke-width="1.5"/></svg> Android</span>
-          </div>
-          <a class="card-action" aria-label="前往 Lunelle Route 下载" href="lunelle-route/index.html#download"><svg class="ico i-download" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></a>
-        </article>
-      </div>
     </section>
-    <section id="updates" class="updates wrap" aria-labelledby="log-title">
-      <h2 id="log-title">更新日志</h2>
-      <ul>
-        <li><a href="lunelle-route/index.html#download">
-          <time datetime="2026-12-26">2026.12.26</time>
-          <strong><img src="assets/works/lunelle.png" width="27" height="27" loading="lazy" alt="">Lunelle Route <small>v1.3.9</small></strong>
-          <span>Windows v1.3.9 和 Android v1.3.6 支持跨配置直接选用住宅落地链式代理，并大幅优化运行与界面性能。</span>
-          <svg class="ico i-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
-        </a></li>
-        <li><a href="lumicode/index.html#mobile">
-          <time datetime="2026-12-26">2026.12.26</time>
-          <strong><img src="assets/works/lumicode.png" width="27" height="27" loading="lazy" alt="">LumiCode <small>v0.2.1</small></strong>
-          <span>新增 Android 手机端，在局域网内扫码直连电脑，外出可用 Tailscale。电脑端新增「连接手机」入口，启用独立数据目录并优化性能。</span>
-          <svg class="ico i-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
-        </a></li>
-        <li><a href="sakura-pinyin/index.html#download">
-          <time datetime="2026-12-24">2026.12.24</time>
-          <strong><img src="assets/sakura/sakura.png" width="27" height="27" loading="lazy" alt="">Sakura Pinyin <small>Android 0.12.0</small></strong>
-          <span>在字母键上直接写字，复制的文字可保留一天。AI 对话支持联网查询和自选模型。</span>
-          <svg class="ico i-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
-        </a></li>
-      </ul>
+    <section id="updates" class="updates" aria-labelledby="log-title">
+      <div class="wrap">
+        <div class="release-heading">
+          <h2 id="log-title">更新日志</h2>
+          <details class="archive">
+            <summary><svg class="ico i-history" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v5h5M3.6 8.8A9 9 0 1 1 3.4 15M12 7v5l3 2"/></svg>历史版本 <svg class="ico i-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></summary>
+            <div>
+              <p>在 GitHub 查看全部版本</p>
+              <a href="https://github.com/Anking8704/SakuraPinyin/releases" target="_blank" rel="noopener noreferrer" data-app="sakura">Sakura Pinyin<svg class="ico i-diag" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+              <a href="https://github.com/Anking8704/LumiCode/releases" target="_blank" rel="noopener noreferrer" data-app="lumi">LumiCode<svg class="ico i-diag" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+              <a href="https://github.com/Anking8704/LunelleRoute/releases" target="_blank" rel="noopener noreferrer" data-app="route">Lunelle Route<svg class="ico i-diag" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+            </div>
+          </details>
+        </div>
+        <ul>
+          <li>
+            <a href="lunelle-route/index.html#download">
+              <time datetime="2026-12-26">2026.12.26</time>
+              <img loading="lazy" width="36" height="36" src="assets/works/art/route-icon-128.webp" alt="" class="icon-route">
+              <span class="release"><strong>Lunelle Route</strong><small>Windows 1.3.9 · Android 1.3.6</small></span>
+              <span class="change">可直接从其他配置选择落地节点，减少切换订阅的步骤。两端的连接和界面性能也有改进。</span>
+              <svg class="ico i-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+            </a>
+          </li>
+          <li>
+            <a href="lumicode/index.html#mobile">
+              <time datetime="2026-12-26">2026.12.26</time>
+              <img loading="lazy" width="36" height="36" src="assets/works/art/lumi-icon-128.webp" alt="" class="icon-lumi">
+              <span class="release"><strong>LumiCode</strong><small>Windows / Android 0.2.1</small></span>
+              <span class="change">新增 Android 客户端。在电脑上打开「连接手机」，扫码就能在手机上继续对话、查看改动。</span>
+              <svg class="ico i-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+            </a>
+          </li>
+          <li>
+            <a href="sakura-pinyin/index.html#mobile-tools">
+              <time datetime="2026-12-25">2026.12.25</time>
+              <img loading="lazy" width="36" height="36" src="assets/works/art/sakura-icon-128.webp" alt="" class="icon-sakura">
+              <span class="release"><strong>Sakura Pinyin</strong><small>Android 0.12.0</small></span>
+              <span class="change">在字母键上直接手写，复制的文字可保留 24 小时。AI 对话支持联网查询和自选模型。</span>
+              <svg class="ico i-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+            </a>
+          </li>
+        </ul>
+      </div>
     </section>
   </main>
-  <footer>
-    <div class="wrap foot">
-      <span>© 2026 Niefei Works</span>
-      <a href="#home">返回顶部 <svg class="ico i-up" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></a>
+  <footer class="site-footer">
+    <div class="wrap">
+
+      <div class="foot">
+        <a class="footer-logo" href="#home" aria-label="Niefei Works 首页"><img loading="lazy" src="assets/works/plane.svg" alt="" width="30" height="26">Niefei Works</a>
+        <span>© 2026 Niefei Works</span>
+        <div class="foot-links">
+          <a href="https://github.com/Anking8704" target="_blank" rel="noopener noreferrer">GitHub <svg class="ico i-diag" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+          <a href="#home">返回顶部 <svg class="ico i-up" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></a>
+        </div>
+      </div>
     </div>
   </footer>
 </body>

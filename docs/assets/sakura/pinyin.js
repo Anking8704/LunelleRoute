@@ -15,7 +15,7 @@
   function imageFor(key) {
     if (!images.has(key)) {
       const img = new Image();
-      img.src = "../assets/sakura/" + (key === "fold" ? "sakura" : "mode-" + key) + ".png";
+      img.src = key === "fold" ? "../assets/sakura/sakura.png" : "../assets/works/shots/mode-" + key + ".webp";
       images.set(key, img);
     }
     return images.get(key);
@@ -29,7 +29,7 @@
       flower.src = img.src;
       flower.alt = expanded ? "樱花菜单，当前模式为" + label : "收起的樱花球";
       demo.classList.toggle("folded", !expanded);
-      hint.textContent = expanded ? "点花瓣，切换输入示例" : "点樱花，展开四种输入模式";
+      hint.textContent = expanded ? "点击花瓣切换输入示例" : "点击樱花展开四种输入模式";
       fold.setAttribute("aria-expanded", String(expanded));
       fold.setAttribute("aria-label", expanded ? "收起花瓣" : "展开花瓣");
       petals.hidden = !expanded;

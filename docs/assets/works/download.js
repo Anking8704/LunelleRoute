@@ -22,7 +22,7 @@
 
   // Copying a published digest also works offline and without streaming support.
   for (const link of document.querySelectorAll('a[data-installer]')) {
-    const group = link.closest('.lumi-release');
+    const group = document.getElementById(link.dataset.info);
     const digest = document.getElementById(link.dataset.digest);
     if (!digest || !group?.contains(digest)) continue;
     const hash = digest.textContent.trim();
@@ -46,6 +46,7 @@
     const backup = group.querySelector('[data-backup]');
     if (canRelay && backup && register(link, hash)) {
       backup.hidden = false;
+      document.querySelector('[data-alt]').hidden = false;
       document.querySelector('[data-relay-note]').hidden = false;
       backup.addEventListener('click', () => download(link, backup));
     }

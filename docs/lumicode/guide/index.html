@@ -1,36 +1,54 @@
 <!doctype html>
-<html lang="zh-CN" data-type="software">
+<html lang="zh-CN" data-type="software" data-radius="soft" data-buttons="solid">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>LumiCode 使用指南 · Niefei Works</title>
   <meta name="description" content="安装 LumiCode Windows 独立版，用 Android 手机扫码直连电脑。跟着示例连接模型、安排子代理、检查代码改动。">
   <meta name="theme-color" content="#ffffff">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
-  <meta property="og:title" content="LumiCode 使用指南">
-  <meta property="og:description" content="安装 LumiCode Windows 独立版，用 Android 手机扫码直连电脑。跟着示例连接模型、安排子代理、检查代码改动。">
-  <meta property="og:type" content="article">
-  <meta property="og:url" content="https://niefei.work/lumicode/guide/">
-  <meta property="og:image" content="https://niefei.work/assets/works/tour/workspace.png">
   <link rel="canonical" href="https://niefei.work/lumicode/guide/">
   <link rel="icon" href="../../assets/works/lumicode.png">
-  <link rel="stylesheet" href="../../assets/works/site.css">
-  <link rel="stylesheet" href="../../assets/works/tour.css">
-  <script src="../../assets/works/site.js"></script>
-  <script src="../../assets/works/tour.js" defer></script>
+  <link rel="apple-touch-icon" sizes="180x180" href="../../assets/works/touch.png">
+  <meta property="og:site_name" content="Niefei Works">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="LumiCode 使用指南 · Niefei Works">
+  <meta property="og:description" content="安装 LumiCode Windows 独立版，用 Android 手机扫码直连电脑。跟着示例连接模型、安排子代理、检查代码改动。">
+  <meta property="og:url" content="https://niefei.work/lumicode/guide/">
+  <meta property="og:image" content="https://niefei.work/assets/works/tour/workspace.png">
+  <meta property="og:image:alt" content="LumiCode 的中文工作区">
+  <meta name="twitter:card" content="summary_large_image">
+  <script src="../../assets/works/site.js?v=0548e2d10a"></script>
+  <link rel="stylesheet" href="../../assets/works/site.css?v=80f1cfd3e8">
+  <link rel="stylesheet" href="../../assets/works/tour.css?v=744f471fe4">
+  <link rel="stylesheet" href="../../assets/works/guide.css">
+  <link rel="stylesheet" href="../../assets/works/viewer.css">
+  <script defer src="../../assets/works/tour.js?v=e9830c8027"></script>
+  <script defer src="../../assets/works/guide.js"></script>
+  <script defer src="../../assets/works/viewer.js"></script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","name":"LumiCode 使用指南","url":"https://niefei.work/lumicode/guide/","inLanguage":"zh-CN"}</script>
 </head>
-<body id="home">
+<body id="home" class="guide-page">
   <a class="skip" href="#main">跳到主要内容</a>
   <header class="site-head">
     <div class="wrap bar">
       <a class="wordmark" href="../../index.html" aria-label="Niefei 首页">
-        <img src="../../assets/works/plane.svg" width="38" height="34" alt="">Niefei
+        <img src="../../assets/works/plane.svg" width="39" height="34" alt="">Niefei
       </a>
       <nav id="navigation" aria-label="主导航">
         <a href="../../index.html#home">首页</a>
-        <a href="../../index.html#software" aria-current="true">软件作品</a>
+        <a href="../../index.html#software">软件作品</a>
         <a href="../../index.html#updates">更新日志</a>
+        <details class="guide-menu" data-current>
+          <summary>使用指南 <svg class="ico i-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></summary>
+          <div class="guide-links">
+            <a href="../../sakura-pinyin/index.html#guide" data-app="sakura">Sakura Pinyin<svg class="ico i-next" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></a>
+            <a href="../../lumicode/guide/index.html" data-app="lumi">LumiCode<svg class="ico i-next" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></a>
+            <a href="../../lunelle-route/guide/index.html" data-app="route">Lunelle Route<svg class="ico i-next" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></a>
+          </div>
+        </details>
       </nav>
       <div class="utilities">
         <button type="button" class="square theme" aria-label="切换深色模式" hidden><svg class="ico i-moon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z"/></svg><svg class="ico i-sun" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
@@ -40,9 +58,9 @@
     </div>
   </header>
   <main class="wrap" id="main">
-    <div class="guide-path">
+    <div class="guide-path" role="navigation" aria-label="当前位置">
       <a href="../../index.html#software">软件作品</a><span aria-hidden="true">/</span>
-      <a href="../index.html"><img src="../../assets/works/lumicode.png" alt="" width="23" height="23">LumiCode</a><span aria-hidden="true">/</span>
+      <a href="../index.html"><img width="24" height="24" src="../../assets/works/art/lumi-icon-64.webp" alt="" class="icon-lumi">LumiCode</a><span aria-hidden="true">/</span>
       使用指南
     </div>
     <div class="doc-head">
@@ -50,7 +68,16 @@
       <p>适用于 LumiCode v0.2.1 的 Windows 电脑端和 Android 手机端。先在电脑上连接模型，再用手机扫码，接着处理同一个项目。</p>
     </div>
     <div class="doc">
+      <div class="mobile-contents" hidden>
+        <button type="button" aria-controls="contents" aria-expanded="false"><svg class="ico i-list" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5h13M8 12h13M8 19h13M3 5h.2M3 12h.2M3 19h.2"/></svg><span>本页目录</span><svg class="ico i-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+        <a href="../index.html#download"><svg class="ico i-download" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg> 下载</a>
+      </div>
       <aside class="doc-nav" aria-label="本页目录" id="contents">
+        <div class="doc-search" hidden>
+          <label for="guide-search"><svg class="ico i-search" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 17l4 4M18.5 10.5a8 8 0 1 1-16 0 8 8 0 1 1 16 0Z"/></svg><span class="sr-only">搜索本篇指南</span></label>
+          <input type="search" id="guide-search" placeholder="搜索本篇指南" autocomplete="off" spellcheck="false">
+        </div>
+        <p class="search-note" role="status" aria-atomic="true"></p>
         <a href="#install">下载安装</a>
         <a href="#setup">首次启动</a>
         <a href="#mobile">连接 Android 手机端</a>
@@ -61,7 +88,7 @@
         <a href="#review">文件与测试</a>
         <a href="#everyday">预览、语音与定时任务</a>
         <a href="#faq">常见问题</a>
-        <a href="../index.html#download">返回下载区</a>
+        <a class="doc-download" href="../index.html#download"><svg class="ico i-download" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg> 返回下载区</a>
       </aside>
       <article aria-label="LumiCode 使用指南">
         <section id="install">
@@ -89,9 +116,9 @@
               <button type="button" aria-pressed="false" aria-controls="model-shot">服务商与模型</button>
               <button type="button" aria-pressed="false" aria-controls="agents-shot">子代理</button>
             </div>
-            <a class="screen" href="../../assets/works/tour/language.png" id="lang-shot" data-shot target="_blank" rel="noopener"><img src="../../assets/works/tour/language.png" width="1320" height="820" loading="lazy" alt="第一步，在欢迎界面选择简体中文，可放大查看"></a>
-            <a class="screen" href="../../assets/works/tour/model.png" id="model-shot" data-shot target="_blank" rel="noopener" hidden><img src="../../assets/works/tour/model.png" width="1320" height="820" loading="lazy" alt="第二步，确认服务商就绪，并为新会话选择默认模型，可放大查看"></a>
-            <a class="screen" href="../../assets/works/tour/subagents.png" id="agents-shot" data-shot target="_blank" rel="noopener" hidden><img src="../../assets/works/tour/subagents.png" width="1320" height="820" loading="lazy" alt="第三步，选择子代理协作选项并按需查找已有项目，可放大查看"></a>
+            <a class="screen" href="../../assets/works/tour/language.png" id="lang-shot" data-shot target="_blank" rel="noopener"><img srcset="../../assets/works/shots/language-800.webp 800w, ../../assets/works/shots/language.webp 1320w" sizes="auto, (max-width: 990px) 90vw, 760px" src="../../assets/works/shots/language.webp" width="1320" height="820" loading="lazy" alt="第一步，在欢迎界面选择简体中文，可放大查看"></a>
+            <a class="screen" href="../../assets/works/tour/model.png" id="model-shot" data-shot target="_blank" rel="noopener" hidden><img srcset="../../assets/works/shots/model-800.webp 800w, ../../assets/works/shots/model.webp 1320w" sizes="auto, (max-width: 990px) 90vw, 760px" src="../../assets/works/shots/model.webp" width="1320" height="820" loading="lazy" alt="第二步，确认服务商就绪，并为新会话选择默认模型，可放大查看"></a>
+            <a class="screen" href="../../assets/works/tour/subagents.png" id="agents-shot" data-shot target="_blank" rel="noopener" hidden><img srcset="../../assets/works/shots/subagents-800.webp 800w, ../../assets/works/shots/subagents.webp 1320w" sizes="auto, (max-width: 990px) 90vw, 760px" src="../../assets/works/shots/subagents.webp" width="1320" height="820" loading="lazy" alt="第三步，选择子代理协作选项并按需查找已有项目，可放大查看"></a>
           </div>
           <p>已经点了「跳过设置」也没关系。在「设置 → 通用」里可以重新选择语言和默认模型，进入「管理服务商」登录，或打开「配置子代理」。界面里的模型名称仅作演示，可用选项取决于你的账号和连接环境。</p>
         </section>
@@ -137,7 +164,7 @@
             <li>在已添加的模型旁点「新增强度」，选 <strong>High</strong>，填入「审查文件校验和网络中断处理」。</li>
             <li>确认要参与的两行都已启用，点「完成」。回到输入框打开「协作」，发送任务时明确测试和审查各自的范围。</li>
           </ol>
-          <a class="screen dialog-shot" href="../../assets/works/tour/roles.png" target="_blank" rel="noopener"><img width="1320" height="820" src="../../assets/works/tour/roles.png" loading="lazy" alt="两个推理强度的分工设置示例，可放大查看"></a>
+          <a class="screen dialog-shot" href="../../assets/works/tour/roles.png" target="_blank" rel="noopener"><img srcset="../../assets/works/shots/roles-800.webp 800w, ../../assets/works/shots/roles.webp 1320w" sizes="auto, (max-width: 990px) 90vw, 760px" width="1320" height="820" src="../../assets/works/shots/roles.webp" loading="lazy" alt="两个推理强度的分工设置示例，可放大查看"></a>
           <p>名单根据当前设备和环境保存。服务商暂时不可用、模型不再支持某档强度或该行已关闭时，这项配置会被跳过。如果要让主智能体独自完成，请直接关闭「协作」。减少可用条目和关闭协作是两个不同操作。</p>
           <p>子代理可能额外消耗模型额度。只改一段文案时通常用主模型就够了。已经在运行的子任务需要单独查看和处理。</p>
         </section>
@@ -195,10 +222,17 @@
       </article>
     </div>
   </main>
-  <footer>
-    <div class="wrap foot">
-      <span>© 2026 Niefei Works</span>
-      <a href="#home">返回顶部</a>
+  <footer class="site-footer">
+    <div class="wrap">
+
+      <div class="foot">
+        <a class="footer-logo" href="../../index.html" aria-label="Niefei Works 首页"><img loading="lazy" src="../../assets/works/plane.svg" alt="" width="30" height="26">Niefei Works</a>
+        <span>© 2026 Niefei Works</span>
+        <div class="foot-links">
+          <a class="home-link" href="../../index.html#software">所有软件</a>
+          <a href="#home">返回顶部 <svg class="ico i-up" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></a>
+        </div>
+      </div>
     </div>
   </footer>
 </body>

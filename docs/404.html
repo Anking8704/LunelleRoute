@@ -1,72 +1,93 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>页面未找到 · Niefei Works</title>
-  <meta http-equiv="refresh" content="3;url=/" />
-  <style>
-    :root {
-      color-scheme: light dark;
-      --bg: #eef5fc;
-      --card: rgba(255, 255, 255, 0.78);
-      --text: #0f1f38;
-      --muted: #526582;
-      --accent: #2563eb;
-      --border: rgba(37, 99, 235, 0.16);
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>找不到这个页面 · Niefei Works</title>
+  <meta name="theme-color" content="#ffffff">
+  <meta name="robots" content="noindex">
+  <script>
+    // The host can return this document from an arbitrary nested URL.
+    if (location.protocol === 'https:' || location.protocol === 'http:') {
+      const base = document.createElement('base');
+      base.href = '/';
+      document.head.append(base);
     }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #07111f;
-        --card: rgba(14, 26, 46, 0.8);
-        --text: #eaf3ff;
-        --muted: #93abc9;
-        --accent: #60a5fa;
-        --border: rgba(96, 165, 250, 0.22);
+  </script>
+  <link rel="icon" href="assets/works/plane.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/works/touch.png">
+  <script src="assets/works/site.js?v=0548e2d10a"></script>
+  <link rel="stylesheet" href="assets/works/site.css?v=80f1cfd3e8">
+  <link rel="stylesheet" href="assets/works/home.css">
+  <link rel="stylesheet" href="assets/works/missing.css">
+</head>
+<body id="home">
+  <a class="skip" href="#main">跳到主要内容</a>
+  <header class="site-head">
+    <div class="wrap bar">
+      <a class="wordmark" href="./index.html" aria-label="Niefei 首页">
+        <img src="./assets/works/plane.svg" width="39" height="34" alt="">Niefei
+      </a>
+      <nav id="navigation" aria-label="主导航">
+        <a href="./index.html#home">首页</a>
+        <a href="./index.html#software">软件作品</a>
+        <a href="./index.html#updates">更新日志</a>
+        <details class="guide-menu">
+          <summary>使用指南 <svg class="ico i-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></summary>
+          <div class="guide-links">
+            <a href="./sakura-pinyin/index.html#guide" data-app="sakura">Sakura Pinyin<svg class="ico i-next" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></a>
+            <a href="./lumicode/guide/index.html" data-app="lumi">LumiCode<svg class="ico i-next" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></a>
+            <a href="./lunelle-route/guide/index.html" data-app="route">Lunelle Route<svg class="ico i-next" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></a>
+          </div>
+        </details>
+      </nav>
+      <div class="utilities">
+        <button type="button" class="square theme" aria-label="切换深色模式" hidden><svg class="ico i-moon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z"/></svg><svg class="ico i-sun" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
+        <a href="https://github.com/Anking8704" target="_blank" rel="noopener noreferrer" class="github" aria-label="GitHub 个人主页（新窗口）"><svg class="ico i-github" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" fill="currentColor" d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.16 1.18a10.9 10.9 0 0 1 5.76 0c2.19-1.49 3.16-1.18 3.16-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.07.78 2.15 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg><span>GitHub</span><svg class="ico i-diag" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+        <button type="button" class="square menu" aria-label="导航菜单" aria-controls="navigation" aria-expanded="false" hidden><svg class="ico i-menu" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg><svg class="ico i-close" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m5 5 14 14M19 5 5 19"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="title">
+      <div class="wrap">
+        <span class="error-number">404</span>
+        <h1 id="title">找不到这个页面</h1>
+        <p>链接可能已经失效，或是网址输入有误。</p>
+        <div class="actions">
+          <a class="btn primary" href="index.html"><svg class="ico i-prev" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>返回首页</a>
+          <a class="btn secondary" href="index.html#updates">查看更新 <svg class="ico i-next" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></a>
+        </div>
+        <noscript><a href="https://niefei.work/">前往 Niefei Works 官网</a></noscript>
+      </div>
+    </section>
+    <nav class="wrap jump" aria-label="直接前往软件页面">
+      <a href="sakura-pinyin/index.html"><img width="42" height="42" src="assets/works/art/sakura-icon-128.webp" alt="" class="icon-sakura">Sakura Pinyin<svg class="ico i-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+      <a href="lumicode/index.html"><img width="42" height="42" src="assets/works/art/lumi-icon-128.webp" alt="" class="icon-lumi">LumiCode<svg class="ico i-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+      <a href="lunelle-route/index.html"><img width="42" height="42" src="assets/works/art/route-icon-128.webp" alt="" class="icon-route">Lunelle Route<svg class="ico i-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+    </nav>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+
+      <div class="foot">
+        <a class="footer-logo" href="./index.html" aria-label="Niefei Works 首页"><img loading="lazy" src="./assets/works/plane.svg" alt="" width="30" height="26">Niefei Works</a>
+        <span>© 2026 Niefei Works</span>
+        <div class="foot-links">
+          <a class="home-link" href="./index.html#software">所有软件</a>
+          <a href="#home">返回顶部 <svg class="ico i-up" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></a>
+        </div>
+      </div>
+    </div>
+  </footer>
+  <script>
+    if (document.querySelector('base')) {
+      const self = new URL(location.href);
+      for (const a of document.querySelectorAll('a[href^="#"]')) {
+        self.hash = a.hash;
+        a.href = self.href;
       }
     }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      min-height: 100vh;
-      display: grid;
-      place-items: center;
-      padding: 24px;
-      font-family: "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
-      background: radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.18), transparent 45%),
-                  radial-gradient(circle at 80% 80%, rgba(37, 99, 235, 0.16), transparent 45%),
-                  var(--bg);
-      color: var(--text);
-    }
-    .card {
-      max-width: 440px;
-      width: 100%;
-      padding: 36px 32px;
-      border-radius: 24px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      backdrop-filter: blur(20px);
-      text-align: center;
-      box-shadow: 0 20px 50px rgba(15, 31, 56, 0.12);
-    }
-    h1 { margin: 0 0 10px; font-size: 26px; }
-    p { margin: 0 0 24px; color: var(--muted); line-height: 1.6; }
-    a {
-      display: inline-block;
-      padding: 11px 22px;
-      border-radius: 12px;
-      background: var(--accent);
-      color: #fff;
-      text-decoration: none;
-      font-weight: 600;
-    }
-  </style>
-</head>
-<body>
-  <main class="card">
-    <h1>404 · 页面未找到</h1>
-    <p>该路径不存在，正在为你自动返回 Niefei 软件首页…</p>
-    <a href="/">立即返回首页</a>
-  </main>
+  </script>
 </body>
 </html>

@@ -1,36 +1,54 @@
 <!doctype html>
-<html lang="zh-CN" data-type="software">
+<html lang="zh-CN" data-type="software" data-radius="soft" data-buttons="solid">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Lunelle Route 使用指南 · Niefei Works</title>
   <meta name="description" content="选择适合设备的版本，了解怎样导入自己的配置、验证连接、设置应用规则，并根据测试结果排查问题。">
   <meta name="theme-color" content="#ffffff">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
-  <meta property="og:title" content="Lunelle Route 使用指南">
-  <meta property="og:description" content="选择适合设备的版本，了解怎样导入自己的配置、验证连接、设置应用规则，并根据测试结果排查问题。">
-  <meta property="og:type" content="article">
-  <meta property="og:url" content="https://niefei.work/lunelle-route/guide/">
-  <meta property="og:image" content="https://niefei.work/assets/works/tour/route-connections.png">
   <link rel="canonical" href="https://niefei.work/lunelle-route/guide/">
   <link rel="icon" href="../../assets/works/lunelle.png">
-  <link rel="stylesheet" href="../../assets/works/site.css">
-  <link rel="stylesheet" href="../../assets/works/tour.css">
-  <script src="../../assets/works/site.js"></script>
-  <script src="../../assets/works/tour.js" defer></script>
+  <link rel="apple-touch-icon" sizes="180x180" href="../../assets/works/touch.png">
+  <meta property="og:site_name" content="Niefei Works">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Lunelle Route 使用指南 · Niefei Works">
+  <meta property="og:description" content="选择适合设备的版本，了解怎样导入自己的配置、验证连接、设置应用规则，并根据测试结果排查问题。">
+  <meta property="og:url" content="https://niefei.work/lunelle-route/guide/">
+  <meta property="og:image" content="https://niefei.work/assets/works/tour/route-connections.png">
+  <meta property="og:image:alt" content="Lunelle Route 的线路和连接管理界面">
+  <meta name="twitter:card" content="summary_large_image">
+  <script src="../../assets/works/site.js?v=0548e2d10a"></script>
+  <link rel="stylesheet" href="../../assets/works/site.css?v=80f1cfd3e8">
+  <link rel="stylesheet" href="../../assets/works/tour.css?v=744f471fe4">
+  <link rel="stylesheet" href="../../assets/works/guide.css">
+  <link rel="stylesheet" href="../../assets/works/viewer.css">
+  <script defer src="../../assets/works/tour.js?v=e9830c8027"></script>
+  <script defer src="../../assets/works/guide.js"></script>
+  <script defer src="../../assets/works/viewer.js"></script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","name":"Lunelle Route 使用指南","url":"https://niefei.work/lunelle-route/guide/","inLanguage":"zh-CN"}</script>
 </head>
-<body id="home">
+<body id="home" class="guide-page">
   <a class="skip" href="#main">跳到主要内容</a>
   <header class="site-head">
     <div class="wrap bar">
       <a class="wordmark" href="../../index.html" aria-label="Niefei 首页">
-        <img src="../../assets/works/plane.svg" width="38" height="34" alt="">Niefei
+        <img src="../../assets/works/plane.svg" width="39" height="34" alt="">Niefei
       </a>
       <nav id="navigation" aria-label="主导航">
         <a href="../../index.html#home">首页</a>
-        <a href="../../index.html#software" aria-current="true">软件作品</a>
+        <a href="../../index.html#software">软件作品</a>
         <a href="../../index.html#updates">更新日志</a>
+        <details class="guide-menu" data-current>
+          <summary>使用指南 <svg class="ico i-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></summary>
+          <div class="guide-links">
+            <a href="../../sakura-pinyin/index.html#guide" data-app="sakura">Sakura Pinyin<svg class="ico i-next" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></a>
+            <a href="../../lumicode/guide/index.html" data-app="lumi">LumiCode<svg class="ico i-next" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></a>
+            <a href="../../lunelle-route/guide/index.html" data-app="route">Lunelle Route<svg class="ico i-next" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></a>
+          </div>
+        </details>
       </nav>
       <div class="utilities">
         <button type="button" class="square theme" aria-label="切换深色模式" hidden><svg class="ico i-moon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z"/></svg><svg class="ico i-sun" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
@@ -40,9 +58,9 @@
     </div>
   </header>
   <main class="wrap" id="main">
-    <div class="guide-path">
+    <div class="guide-path" role="navigation" aria-label="当前位置">
       <a href="../../index.html#software">软件作品</a><span aria-hidden="true">/</span>
-      <a href="../index.html"><img src="../../assets/works/lunelle.png" alt="" width="23" height="23">Lunelle Route</a><span aria-hidden="true">/</span>
+      <a href="../index.html"><img width="24" height="24" src="../../assets/works/art/route-icon-64.webp" alt="" class="icon-route">Lunelle Route</a><span aria-hidden="true">/</span>
       使用指南
     </div>
     <div class="doc-head">
@@ -50,7 +68,16 @@
       <p>适用于 Windows v1.3.9 与 Android v1.3.6。先准备好你有权使用的订阅或本地配置。客户端本身不提供节点或网络订阅。</p>
     </div>
     <div class="doc">
+      <div class="mobile-contents" hidden>
+        <button type="button" aria-controls="contents" aria-expanded="false"><svg class="ico i-list" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5h13M8 12h13M8 19h13M3 5h.2M3 12h.2M3 19h.2"/></svg><span>本页目录</span><svg class="ico i-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+        <a href="../index.html#download"><svg class="ico i-download" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg> 下载</a>
+      </div>
       <aside class="doc-nav" aria-label="本页目录" id="contents">
+        <div class="doc-search" hidden>
+          <label for="guide-search"><svg class="ico i-search" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 17l4 4M18.5 10.5a8 8 0 1 1-16 0 8 8 0 1 1 16 0Z"/></svg><span class="sr-only">搜索本篇指南</span></label>
+          <input type="search" id="guide-search" placeholder="搜索本篇指南" autocomplete="off" spellcheck="false">
+        </div>
+        <p class="search-note" role="status" aria-atomic="true"></p>
         <a href="#version">选择版本</a>
         <a href="#windows">Windows 上手</a>
         <a href="#android">Android 上手</a>
@@ -58,7 +85,7 @@
         <a href="#tests">测速与监控</a>
         <a href="#dns">DNS 与诊断</a>
         <a href="#faq">常见问题</a>
-        <a href="../index.html#download">返回下载区</a>
+        <a class="doc-download" href="../index.html#download"><svg class="ico i-download" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg> 返回下载区</a>
       </aside>
       <article aria-label="Lunelle Route 使用指南">
         <section id="version">
@@ -80,7 +107,7 @@
             <li><strong>先用系统代理。</strong>选择一个节点并连接，打开一个你平时使用、能跟随系统代理的浏览器，访问目标网站。</li>
             <li><strong>对照连接记录。</strong>打开「连接监控」，重新加载页面。查看应用、域名、命中的规则和实际出口，确认这次访问用的是预期线路。</li>
           </ol>
-          <a class="screen" href="../../assets/works/tour/route-profiles.png" target="_blank" rel="noopener"><img src="../../assets/works/tour/route-profiles.png" width="1220" height="790" loading="lazy" alt="Windows 订阅配置的导入入口和设为当前按钮，点击查看原图"></a>
+          <a class="screen" href="../../assets/works/tour/route-profiles.png" target="_blank" rel="noopener"><img srcset="../../assets/works/shots/route-profiles-800.webp 800w, ../../assets/works/shots/route-profiles.webp 1220w" sizes="auto, (max-width: 990px) 90vw, 760px" src="../../assets/works/shots/route-profiles.webp" width="1220" height="790" loading="lazy" alt="Windows 订阅配置的导入入口和设为当前按钮，点击查看原图"></a>
           <p>图中的「工作示例」是当前配置。再导入一份配置时，给它取个好认的名字，点「设为当前」即可切换。每份配置都可能有不同的规则和节点。</p>
           <h3 id="tun">什么情况下才需要虚拟网卡</h3>
           <p>如果浏览器能连接，但某个命令行工具或桌面应用没有出现在连接记录里，先确认那个程序是否读取系统代理。需要让更多程序通过虚拟网卡时，再考虑 TUN。Windows 上启用 TUN 需要管理员权限，同类虚拟网卡也可能发生冲突。</p>
@@ -112,7 +139,7 @@
             <li>切到「开发工具」，选中线路 A。切回第一个组，确认原先的选择还在。</li>
             <li>重新打开一个文档页面，再让编辑器发起一次请求。去<a href="#connections">连接监控</a>检查两次访问是否按配置匹配了不同的组。</li>
           </ol>
-          <a class="screen" href="../../assets/works/tour/route-nodes.png" target="_blank" rel="noopener"><img src="../../assets/works/tour/route-nodes.png" width="1220" height="790" loading="lazy" alt="节点与策略组页面中两个组分别选中线路 C 和线路 A，点击查看原图"></a>
+          <a class="screen" href="../../assets/works/tour/route-nodes.png" target="_blank" rel="noopener"><img srcset="../../assets/works/shots/route-nodes-800.webp 800w, ../../assets/works/shots/route-nodes.webp 1220w" sizes="auto, (max-width: 990px) 90vw, 760px" src="../../assets/works/shots/route-nodes.webp" width="1220" height="790" loading="lazy" alt="节点与策略组页面中两个组分别选中线路 C 和线路 A，点击查看原图"></a>
           <h3 id="chain">中转和落地有什么区别</h3>
           <p>链式连接中，中转负责第一段连接，落地决定最终出口。只有需要特定出口时才有必要增加这一段。两段都可能影响耗时和稳定性，判断时要比较完整链路的实际表现。</p>
           <p>如果已经有固定住宅出口，既可以把它单独添加到落地库（支持粘贴或导入 Clash YAML，以及从已保存配置一键提取），也可以直接跨配置选用其他已保存配置中的节点作为链式落地，无需来回切换订阅。订阅更新后，仍会按稳定标识继续绑定你的固定出口。需要防串 IP 的任务可以开启「防串 IP 严格模式」：一旦落地不可用，对应连接就会中断，排查时请同时检查两段线路。</p>
@@ -128,7 +155,7 @@
           <p>比较两条线路时，保持设备、网络和测试目标不变，每次只改一个选项。Wi-Fi 切换成移动网络后，请重新测试。</p>
           <h3 id="connections">换了节点，为什么请求还走原来的线路？</h3>
           <p>接着看前面的例子。图中第一条记录来自浏览器 <code>msedge.exe</code>，走「默认线路 → 线路 C」。第二条来自编辑器 <code>Code.exe</code>，走「开发工具 → 线路 A」。旁边的「规则」能帮你判断为什么匹配到这一组。截图使用示例域名和数据。</p>
-          <a class="screen" href="../../assets/works/tour/route-connections.png" target="_blank" rel="noopener"><img src="../../assets/works/tour/route-connections.png" width="1220" height="790" loading="lazy" alt="连接监控展示两条应用记录使用不同出口的示例，点击查看原图"></a>
+          <a class="screen" href="../../assets/works/tour/route-connections.png" target="_blank" rel="noopener"><img srcset="../../assets/works/shots/route-connections-800.webp 800w, ../../assets/works/shots/route-connections.webp 1220w" sizes="auto, (max-width: 990px) 90vw, 760px" src="../../assets/works/shots/route-connections.webp" width="1220" height="790" loading="lazy" alt="连接监控展示两条应用记录使用不同出口的示例，点击查看原图"></a>
           <ol>
             <li>先在连接监控里找到目标域名和发起请求的应用，记下命中的规则、出口和连接时间。</li>
             <li>选好新节点后，重新打开目标页面或应用。对比新建连接使用的出口，旧的长连接可能仍在使用原来的节点。</li>
@@ -160,10 +187,17 @@
       </article>
     </div>
   </main>
-  <footer>
-    <div class="wrap foot">
-      <span>© 2026 Niefei Works</span>
-      <a href="#home">返回顶部</a>
+  <footer class="site-footer">
+    <div class="wrap">
+
+      <div class="foot">
+        <a class="footer-logo" href="../../index.html" aria-label="Niefei Works 首页"><img loading="lazy" src="../../assets/works/plane.svg" alt="" width="30" height="26">Niefei Works</a>
+        <span>© 2026 Niefei Works</span>
+        <div class="foot-links">
+          <a class="home-link" href="../../index.html#software">所有软件</a>
+          <a href="#home">返回顶部 <svg class="ico i-up" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></a>
+        </div>
+      </div>
     </div>
   </footer>
 </body>

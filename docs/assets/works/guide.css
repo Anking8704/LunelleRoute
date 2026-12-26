@@ -1,0 +1,81 @@
+/* The guide is designed for reading. Keep the body measure independent of the directory. */
+.guide-page .guide-path {margin:20px 0 28px}
+.doc-head {max-width:930px}
+.doc-head h1 {font-size:clamp(33px,3.45vw,50px);font-weight:720;letter-spacing:-.032em}
+.doc-head p {max-width:730px;font-size:17px;color:var(--text);text-wrap:pretty}
+.doc {grid-template-columns:235px minmax(0,762px);gap:clamp(44px,7.7vw,135px);margin-top:42px;position:relative;padding-top:44px}
+.doc-nav {padding:3px;scrollbar-width:thin;overscroll-behavior:contain}
+.doc-nav a {font-size:15px;min-height:44px;padding:9px 12px;line-height:1.55;font-weight:495}
+.doc-nav a[aria-current] {font-weight:640}
+.doc-nav a.doc-download {gap:8px;border-top:1px solid var(--line);border-radius:0;margin-top:12px;padding-top:15px}
+.doc article {font-size:17px;line-height:1.94}
+.doc article p,.doc li,.device-list dd {color:var(--text);text-wrap:pretty}
+.doc article :where(p,li,dt,dd,h3)[tabindex="-1"]:focus {outline:none}
+.doc article :where(p,li,dt,dd,h3)[tabindex="-1"]:focus-visible {background:var(--tint);box-shadow:0 0 0 5px var(--tint)}
+.doc article section[tabindex="-1"]:focus {outline:none}
+.doc article section[tabindex="-1"]:focus-visible h2 {text-decoration:underline var(--accent) 2px;text-underline-offset:6px}
+.doc h2 {font-size:clamp(24px,2vw,30px);line-height:1.4;letter-spacing:-.02em}
+.doc h3 {font-size:20px;font-weight:655;margin:28px 0 8px}
+.doc article section+section {margin-top:56px;padding-top:54px}
+.doc .sample {padding:22px 25px 13px}
+.doc .sample p {margin:0;color:var(--ink);font-size:16px;line-height:1.72}
+.doc [data-gallery],.doc .screen {margin:26px 0}
+.doc .dialog-shot {aspect-ratio:auto}
+.doc .dialog-shot img {height:auto}
+.doc-search {position:relative;margin-bottom:16px}
+.doc-search label {position:absolute;inset:0 auto 0 14px;display:flex;align-items:center;color:var(--muted);pointer-events:none}
+.doc-search input {
+  width:100%;height:46px;border:1px solid var(--line);border-radius:11px;
+  background:var(--page);color:var(--ink);padding:8px 12px 8px 41px;
+  font-size:15px;caret-color:var(--accent)
+}
+.doc-search input::placeholder {color:var(--muted);opacity:1}
+.doc-search input:focus-visible {border-color:var(--accent);outline:2px solid var(--focus);outline-offset:0}
+.search-note:not(:empty) {font-size:14px;color:var(--muted);margin:0 0 10px 8px}
+@media(max-width:990px) {
+  .doc {grid-template-columns:204px minmax(0,1fr);gap:34px}
+  .doc-nav a {font-size:14px}
+  .doc article {font-size:16px}
+  .guide-page .guide-path {margin:14px 0 22px}
+}
+@media(max-width:760px) {
+  html:has(.guide-page) {scroll-padding-top:calc(var(--header) + 77px)}
+  .guide-page .guide-path {margin:12px 0 15px;flex-wrap:wrap;gap:0 9px}
+  .guide-path a {font-size:14px}
+  .doc-head h1 {font-size:clamp(29px,7.8vw,40px)}
+  .doc-head p {font-size:16px;line-height:1.75;margin-top:13px}
+  .doc {border-top:1px solid var(--line);padding-top:0;margin:26px 0 40px;display:block}
+  .mobile-contents {
+    position:sticky;z-index:9;top:var(--header);display:flex;align-items:center;gap:14px;
+    justify-content:space-between;background:var(--page);padding:5px 0;
+    box-shadow:0 1px var(--line);margin-bottom:28px
+  }
+  .mobile-contents>button,.mobile-contents>a {display:inline-flex;align-items:center;gap:7px;font-size:14px;min-height:44px;color:var(--accent);font-weight:575}
+  .mobile-contents>button {color:var(--ink)}
+  .mobile-contents>button[aria-expanded=true] .i-chevron {transform:rotate(180deg)}
+  .mobile-contents .i-chevron {width:14px}
+  .mobile-contents>button>span {text-align:left}
+  .mobile-contents>a {white-space:nowrap}
+  .mobile-contents .doc-nav {
+    position:absolute;display:flex;flex-direction:column;top:100%;left:calc(-1 * var(--gutter));right:calc(-1 * var(--gutter));
+    padding:14px var(--gutter) 22px;max-height:calc(100vh - 142px);max-height:min(72dvh,100dvh - 142px);
+    border:0;background:var(--page);box-shadow:0 24px 34px -20px #091e4850;overflow:auto;
+    flex-wrap:nowrap;gap:2px;margin:1px 0 0;animation:appear .18s var(--ease)
+  }
+  .mobile-contents .doc-nav>* {flex:none}
+  .mobile-contents .doc-nav a {display:flex;min-height:44px;padding:7px 12px;font-size:15px}
+  .mobile-contents .doc-nav a[aria-current] {background:var(--tint)}
+  .mobile-contents .doc-nav .doc-download {display:none}
+  .doc-search {margin-bottom:9px}
+  .doc-search input {font-size:16px}
+  .doc-nav {border:0}
+  .doc h2 {font-size:23px}
+  .doc h3 {font-size:18px}
+  .doc .sample {padding:17px 18px 9px}
+  .doc .sample p {font-size:15px}
+  .doc article section+section {margin-top:35px;padding-top:35px}
+}
+@media(max-width:360px) {
+  .guide-page .guide-path {gap:0 6px;font-size:13px}
+  .guide-path a {font-size:13px}
+}
