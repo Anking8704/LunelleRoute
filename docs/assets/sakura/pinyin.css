@@ -95,10 +95,10 @@ summary::-webkit-details-marker {display:none}
 }
 #petals {position:absolute;inset:0;pointer-events:none}
 #petals button {pointer-events:auto}
-[data-petal=cn] {top:23%;left:50%}
-[data-petal=en] {top:50%;left:77%}
-[data-petal=ze] {top:50%;left:23%}
-[data-petal=zj] {top:77%;left:50%}
+[data-petal=cn],[data-petal=ja] {top:23%;left:50%}
+[data-petal=en],[data-petal=kata] {top:50%;left:77%}
+[data-petal=ze],[data-petal=hira] {top:50%;left:23%}
+[data-petal=zj],[data-petal=back] {top:77%;left:50%}
 #fold {left:50%;top:50%;width:19%;min-width:44px}
 .folded img,.folded #fold {width:32%}
 @media (hover:hover) {
