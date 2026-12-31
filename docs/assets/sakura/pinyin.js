@@ -1,6 +1,21 @@
 (() => {
   "use strict";
   const one = selector => document.querySelector(selector);
+
+  const compare = one("#photoCompare");
+  if (compare) {
+    const original = compare.querySelector("[data-original]");
+    const translated = compare.querySelector("[data-translation]");
+    const action = compare.querySelector("[data-action]");
+    compare.disabled = false;
+    compare.addEventListener("click", () => {
+      const showOriginal = original.hidden;
+      original.hidden = !showOriginal;
+      translated.hidden = showOriginal;
+      action.textContent = showOriginal ? "看中文译图" : "看日文原图";
+      compare.setAttribute("aria-pressed", String(showOriginal));
+    });
+  }
   const examples = {
     cn: ["中文", "jtwswmyqqchgb", "今天晚上我们一起去吃火锅吧。", "zh-CN"],
     en: ["英文直输", "直接输入英文字母", "Hot pot tonight?", "en"],
@@ -96,6 +111,7 @@
     if (location.hash === "#checks") checks.open = true;
     if (location.hash === "#japanese") one("#japanese").open = true;
     if (location.hash === "#editions") one("#editions").open = true;
+    if (["#update","#previous"].includes(location.hash)) one(location.hash).open = true;
     if (["#android","#android-standard","#windows","#windows-standard"].includes(location.hash)) {
       one(location.hash).focus({preventScroll:true});
     }

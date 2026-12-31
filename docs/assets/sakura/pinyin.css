@@ -238,3 +238,35 @@ summary::-webkit-details-marker {display:none}
   .devices a,.wide-screen,.faq summary::after,.flower button {transition:none}
   .devices a:hover,.wide-screen:hover {transform:none}
 }
+
+.read .photo-sample {
+  position:relative;
+  margin:0;
+  max-width:610px;
+  min-width:0;
+  background:none;
+  box-shadow:none;
+  overflow:visible;
+}
+.photo-sample button {
+  display:block;
+  width:100%;
+  padding:0;
+  color:var(--accent);
+  background:transparent;
+  border:0;
+  border-radius:18px;
+  font:inherit;
+  font-weight:570;
+  cursor:pointer;
+  touch-action:manipulation;
+}
+.photo-sample img {display:block}
+.photo-sample img[hidden] {display:none}
+.photo-sample button:focus-visible {outline:3px solid var(--accent);outline-offset:5px}
+.photo-sample .swap-label {display:inline-flex;align-items:center;min-height:44px;gap:9px}
+.photo-sample .swap-label svg {width:19px;height:19px}
+.photo-sample button:hover .swap-label {text-decoration:underline;text-underline-offset:4px}
+.photo-sample figcaption {margin-top:14px;text-align:center;color:var(--muted);font-size:14px;line-height:1.6}
+.photo-sample button:disabled {cursor:default}
+.photo-sample button:disabled .swap-label {display:none}
